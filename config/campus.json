@@ -1,0 +1,122 @@
+{
+  "campusName": "SmartBite Campus",
+  "currency": "INR",
+  "currencySymbol": "₹",
+  "timezone": "Asia/Kolkata",
+  "slotStepMinutes": 5,
+  "openTime": "07:30",
+  "closeTime": "18:30",
+  "timings": [
+    {
+      "id": "morning",
+      "label": "Morning",
+      "shortLabel": "Morning",
+      "start": "07:30",
+      "end": "09:25",
+      "isBreak": false,
+      "demandMultiplier": 1.6,
+      "windowText": "7:30 AM – 9:25 AM"
+    },
+    {
+      "id": "morning_break",
+      "label": "Morning Break",
+      "shortLabel": "Morning Break",
+      "start": "10:50",
+      "end": "11:10",
+      "isBreak": true,
+      "demandMultiplier": 2.5,
+      "windowText": "10:50 AM – 11:10 AM"
+    },
+    {
+      "id": "lunch",
+      "label": "Lunch",
+      "shortLabel": "Lunch",
+      "start": "12:30",
+      "end": "13:30",
+      "isBreak": true,
+      "demandMultiplier": 3.4,
+      "windowText": "12:30 PM – 1:30 PM"
+    },
+    {
+      "id": "afternoon_break",
+      "label": "Afternoon Break",
+      "shortLabel": "Afternoon Break",
+      "start": "14:50",
+      "end": "15:10",
+      "isBreak": true,
+      "demandMultiplier": 2.4,
+      "windowText": "2:50 PM – 3:10 PM"
+    },
+    {
+      "id": "evening",
+      "label": "Evening",
+      "shortLabel": "Evening",
+      "start": "16:30",
+      "end": "18:30",
+      "isBreak": false,
+      "demandMultiplier": 1.8,
+      "windowText": "From 4:30 PM"
+    }
+  ],
+  "breaks": [
+    {
+      "id": "morning_break",
+      "label": "Morning Break",
+      "start": "10:50",
+      "end": "11:10",
+      "demandMultiplier": 2.5
+    },
+    {
+      "id": "lunch",
+      "label": "Lunch",
+      "start": "12:30",
+      "end": "13:30",
+      "demandMultiplier": 3.4
+    },
+    {
+      "id": "afternoon_break",
+      "label": "Afternoon Break",
+      "start": "14:50",
+      "end": "15:10",
+      "demandMultiplier": 2.4
+    }
+  ],
+  "outlets": [
+    {
+      "code": "ZC",
+      "slug": "z-cafe",
+      "name": "Z Cafe",
+      "tagline": "Craft coffee, thick shakes & toasted sourdough",
+      "cuisine": "Coffee, shakes, sandwiches, desserts",
+      "activeStaff": 3,
+      "slotCapacity": 14
+    },
+    {
+      "code": "CT",
+      "slug": "chatspot",
+      "name": "ChatSpot",
+      "tagline": "Crisp chaat, pani puri & sizzling kathi rolls",
+      "cuisine": "Chaat, pani puri, rolls, street snacks",
+      "activeStaff": 3,
+      "slotCapacity": 16
+    },
+    {
+      "code": "CCD",
+      "slug": "college-cafe-day",
+      "name": "College Cafe Day",
+      "tagline": "Cold brew, arrabbiata pasta & smash burgers",
+      "cuisine": "Cold coffee, pasta, burgers, fries",
+      "activeStaff": 3,
+      "slotCapacity": 14
+    },
+    {
+      "code": "SF",
+      "slug": "seyon-foods",
+      "name": "Seyon Foods",
+      "tagline": "Ghee roast dosa, coastal biryani & flaky parotta",
+      "cuisine": "South Indian meals, dosa, biryani, parotta",
+      "activeStaff": 4,
+      "slotCapacity": 18
+    }
+  ]
+}

@@ -1,0 +1,105 @@
+{
+  "studioPlate": "/assets/studio-plate.png",
+  "heroSheet": "/assets/heroes.png",
+  "heroes": {
+    "outlet-zc": {
+      "name": "Z Cafe",
+      "sheet": "/assets/logo-zc.png",
+      "x": 145,
+      "y": 155,
+      "w": 734,
+      "h": 710,
+      "erasePatches": []
+    },
+    "outlet-ct": {
+      "name": "ChatSpot",
+      "sheet": "/assets/logo-ct.png",
+      "x": 165,
+      "y": 105,
+      "w": 694,
+      "h": 795,
+      "erasePatches": []
+    },
+    "outlet-ccd": {
+      "name": "College Cafe Day",
+      "sheet": "/assets/logo-ccd.png",
+      "x": 205,
+      "y": 50,
+      "w": 614,
+      "h": 910,
+      "erasePatches": []
+    },
+    "outlet-sf": {
+      "name": "Seyon Foods",
+      "sheet": "/assets/logo-sf.png",
+      "x": 105,
+      "y": 40,
+      "w": 814,
+      "h": 920,
+      "erasePatches": []
+    }
+  },
+  "packshotSheets": {
+    "zc": "/assets/packshots-zc.png",
+    "ct": "/assets/packshots-ct.png",
+    "ccd": "/assets/packshots-ccd.png",
+    "sf": "/assets/packshots-sf.png",
+    "ex1": "/assets/packshots-extra1.png",
+    "ex2": "/assets/packshots-extra2.png"
+  },
+  "packshots": {
+    "zc-1": { "name": "Artisan Filter Espresso", "sheet": "/assets/packshots-zc.png", "x": 16, "y": 32, "w": 308, "h": 312 },
+    "zc-2": { "name": "Belgian Chocolate Shake", "sheet": "/assets/packshots-zc.png", "x": 350, "y": 32, "w": 308, "h": 312 },
+    "zc-3": { "name": "Pesto Mozzarella Sourdough", "sheet": "/assets/packshots-zc.png", "x": 686, "y": 32, "w": 308, "h": 312 },
+    "zc-4": { "name": "Smoked Chicken Club", "sheet": "/assets/packshots-zc.png", "x": 1022, "y": 32, "w": 308, "h": 312 },
+    "zc-5": { "name": "Alphonso Mango Smoothie", "sheet": "/assets/packshots-zc.png", "x": 16, "y": 410, "w": 308, "h": 312 },
+    "zc-6": { "name": "Walnut Fudge Brownie", "sheet": "/assets/packshots-zc.png", "x": 350, "y": 410, "w": 308, "h": 312 },
+    "zc-7": { "name": "Lotus Biscoff Cheesecake", "sheet": "/assets/packshots-zc.png", "x": 686, "y": 410, "w": 308, "h": 312 },
+    "zc-8": { "name": "Iced Caramel Macchiato", "sheet": "/assets/packshots-zc.png", "x": 1022, "y": 410, "w": 308, "h": 312 },
+
+    "ct-1": { "name": "Crisp Pani Puri (8 pcs)", "sheet": "/assets/packshots-ct.png", "x": 16, "y": 32, "w": 308, "h": 312 },
+    "ct-2": { "name": "Dahi Sev Papdi Chaat", "sheet": "/assets/packshots-ct.png", "x": 350, "y": 32, "w": 308, "h": 312 },
+    "ct-3": { "name": "Paneer Tikka Kathi Roll", "sheet": "/assets/packshots-ct.png", "x": 686, "y": 32, "w": 308, "h": 312 },
+    "ct-4": { "name": "Double Egg Chicken Roll", "sheet": "/assets/packshots-ct.png", "x": 1022, "y": 32, "w": 308, "h": 312 },
+    "ct-5": { "name": "Samosa Ragda Bowl", "sheet": "/assets/packshots-ct.png", "x": 16, "y": 410, "w": 308, "h": 312 },
+    "ct-6": { "name": "Butter Pav Bhaji", "sheet": "/assets/packshots-ct.png", "x": 350, "y": 410, "w": 308, "h": 312 },
+    "ct-7": { "name": "Mumbai Masala Toast", "sheet": "/assets/packshots-ct.png", "x": 686, "y": 410, "w": 308, "h": 312 },
+    "ct-8": { "name": "Punjabi Raj Kachori", "sheet": "/assets/packshots-ct.png", "x": 1022, "y": 410, "w": 308, "h": 312 },
+
+    "ccd-1": { "name": "Hazelnut Cold Coffee", "sheet": "/assets/packshots-ccd.png", "x": 16, "y": 32, "w": 308, "h": 312 },
+    "ccd-2": { "name": "Penne Arrabbiata", "sheet": "/assets/packshots-ccd.png", "x": 350, "y": 32, "w": 308, "h": 312 },
+    "ccd-3": { "name": "Creamy Alfredo Chicken Pasta", "sheet": "/assets/packshots-ccd.png", "x": 686, "y": 32, "w": 308, "h": 312 },
+    "ccd-4": { "name": "Crispy Aloo Tikki Burger", "sheet": "/assets/packshots-ccd.png", "x": 1022, "y": 32, "w": 308, "h": 312 },
+    "ccd-5": { "name": "Nashville Hot Chicken Burger", "sheet": "/assets/packshots-ccd.png", "x": 16, "y": 410, "w": 308, "h": 312 },
+    "ccd-6": { "name": "Peri-Peri Loaded Fries", "sheet": "/assets/packshots-ccd.png", "x": 350, "y": 410, "w": 308, "h": 312 },
+    "ccd-7": { "name": "Cheesy Garlic Breadsticks", "sheet": "/assets/packshots-ccd.png", "x": 686, "y": 410, "w": 308, "h": 312 },
+    "ccd-8": { "name": "Classic Vietnamese Iced Brew", "sheet": "/assets/packshots-ccd.png", "x": 1022, "y": 410, "w": 308, "h": 312 },
+
+    "sf-1": { "name": "Ghee Roast Masala Dosa", "sheet": "/assets/packshots-sf.png", "x": 16, "y": 32, "w": 308, "h": 312 },
+    "sf-2": { "name": "Podi Onion Uttapam", "sheet": "/assets/packshots-sf.png", "x": 350, "y": 32, "w": 308, "h": 312 },
+    "sf-3": { "name": "South Indian Mini Meals", "sheet": "/assets/packshots-sf.png", "x": 686, "y": 32, "w": 308, "h": 312 },
+    "sf-4": { "name": "Chettinad Chicken Biryani", "sheet": "/assets/packshots-sf.png", "x": 1022, "y": 32, "w": 308, "h": 312 },
+    "sf-5": { "name": "Madurai Flaky Parotta & Salna", "sheet": "/assets/packshots-sf.png", "x": 16, "y": 410, "w": 308, "h": 312 },
+    "sf-6": { "name": "Egg Kothu Parotta", "sheet": "/assets/packshots-sf.png", "x": 350, "y": 410, "w": 308, "h": 312 },
+    "sf-7": { "name": "Steamed Idli & Medu Vada", "sheet": "/assets/packshots-sf.png", "x": 686, "y": 410, "w": 308, "h": 312 },
+    "sf-8": { "name": "Kumbakonam Filter Coffee", "sheet": "/assets/packshots-sf.png", "x": 1022, "y": 410, "w": 308, "h": 312 },
+
+    "ex1-1": { "name": "Fresh Brewed Tea", "sheet": "/assets/packshots-extra1.png", "x": 16, "y": 32, "w": 308, "h": 312 },
+    "ex1-2": { "name": "Vadai Bonda Bhajji", "sheet": "/assets/packshots-extra1.png", "x": 350, "y": 32, "w": 308, "h": 312 },
+    "ex1-3": { "name": "Bakery Puffs", "sheet": "/assets/packshots-extra1.png", "x": 686, "y": 32, "w": 308, "h": 312 },
+    "ex1-4": { "name": "Fresh Fruit Juice", "sheet": "/assets/packshots-extra1.png", "x": 1022, "y": 32, "w": 308, "h": 312 },
+    "ex1-5": { "name": "Cut Fruits & Salad", "sheet": "/assets/packshots-extra1.png", "x": 16, "y": 410, "w": 308, "h": 312 },
+    "ex1-6": { "name": "Masala Maggi", "sheet": "/assets/packshots-extra1.png", "x": 350, "y": 410, "w": 308, "h": 312 },
+    "ex1-7": { "name": "Thattavadai Set", "sheet": "/assets/packshots-extra1.png", "x": 686, "y": 410, "w": 308, "h": 312 },
+    "ex1-8": { "name": "Bread Omelette", "sheet": "/assets/packshots-extra1.png", "x": 1022, "y": 410, "w": 308, "h": 312 },
+
+    "ex2-1": { "name": "Fried Rice", "sheet": "/assets/packshots-extra2.png", "x": 16, "y": 32, "w": 308, "h": 312 },
+    "ex2-2": { "name": "Hakka Noodles", "sheet": "/assets/packshots-extra2.png", "x": 350, "y": 32, "w": 308, "h": 312 },
+    "ex2-3": { "name": "Manchurian & Chicken 65", "sheet": "/assets/packshots-extra2.png", "x": 686, "y": 32, "w": 308, "h": 312 },
+    "ex2-4": { "name": "Gravy & Romali Roti", "sheet": "/assets/packshots-extra2.png", "x": 1022, "y": 32, "w": 308, "h": 312 },
+    "ex2-5": { "name": "Variety Rice", "sheet": "/assets/packshots-extra2.png", "x": 16, "y": 410, "w": 308, "h": 312 },
+    "ex2-6": { "name": "Ghee Pongal", "sheet": "/assets/packshots-extra2.png", "x": 350, "y": 410, "w": 308, "h": 312 },
+    "ex2-7": { "name": "Milkshakes", "sheet": "/assets/packshots-extra2.png", "x": 686, "y": 410, "w": 308, "h": 312 },
+    "ex2-8": { "name": "Omelette & Egg Burji", "sheet": "/assets/packshots-extra2.png", "x": 1022, "y": 410, "w": 308, "h": 312 }
+  }
+}
