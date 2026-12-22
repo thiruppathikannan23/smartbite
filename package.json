@@ -2,6 +2,7 @@
   "name": "smartbite",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "SmartBite: AI-powered campus food ordering and queue management",
   "scripts": {
     "dev": "node scripts/dev.mjs",
@@ -9,5 +10,13 @@
     "seed": "npm --prefix backend run seed",
     "reset": "npm --prefix backend run reset",
     "test": "npm --prefix backend run test"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "better-sqlite3": "^13.2.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2"
   }
 }

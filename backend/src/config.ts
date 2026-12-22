@@ -49,4 +49,6 @@ export const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://127.0.0.1:80
 export const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 export const DB_PATH = process.env.DB_PATH
   ? resolve(ROOT_DIR, process.env.DB_PATH)
+  : process.env.VERCEL
+  ? '/tmp/smartbite.db'
   : resolve(ROOT_DIR, 'backend/data/smartbite.db');
