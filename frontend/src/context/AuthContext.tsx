@@ -50,7 +50,6 @@ interface AuthContextValue {
   ) => Promise<AuthUser>;
   /** Resolves to null when the account must be approved before signing in. */
   signup: (input: SignupInput) => Promise<AuthUser | null>;
-  loginDemo: (role?: 'student' | 'staff' | 'admin', outletCode?: string) => Promise<AuthUser>;
   updateProfile: (patch: Partial<AuthUser>) => Promise<AuthUser>;
   logout: () => void;
 }
@@ -94,19 +93,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return res.user;
   }, []);
 
-  const loginDemo = useCallback(
-    async (role: 'student' | 'staff' | 'admin' = 'student', outletCode?: string) => {
-      const res = await apiFetch<{ token: string; user: AuthUser }>('/api/auth/demo', {
-        method: 'POST',
-        body: JSON.stringify({ role, outletCode }),
-      });
-      setStoredToken(res.token);
-      setUser(res.user);
-      return res.user;
-    },
-    []
-  );
-
   const updateProfile = useCallback(async (patch: Partial<AuthUser>) => {
     const res = await apiFetch<{ user: AuthUser }>('/api/auth/profile', {
       method: 'PATCH',
@@ -122,7 +108,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, signup, loginDemo, updateProfile, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, signup, updateProfile, logout }}>
       {children}
     </AuthContext.Provider>
   );

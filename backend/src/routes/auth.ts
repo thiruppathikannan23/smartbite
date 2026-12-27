@@ -29,10 +29,8 @@ function formatUser(row: any) {
   };
 }
 
-// GET /api/auth/options — which demo buttons the sign-in page may show
-authRouter.get('/options', (_req, res) => {
-  res.json({ demoRoles: IS_HOSTED ? ['student'] : ['student', 'staff', 'admin'] });
-});
+// Accounts people created themselves; every other account is sample data
+const SIGNED_UP_ID = /^user-[0-9a-f]{8}-/;
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
@@ -136,7 +134,7 @@ authRouter.post('/login', async (req, res) => {
     return;
   }
 
-  if (IS_HOSTED && user.role !== 'student' && password === DEMO_PASSWORD) {
+  if (IS_HOSTED && !SIGNED_UP_ID.test(user.id) && password === DEMO_PASSWORD) {
     res.status(403).json({ error: 'The demo password does not work for this account here.' });
     return;
   }
@@ -170,13 +168,13 @@ authRouter.post('/login', async (req, res) => {
   res.json({ token, user: formatUser(user) });
 });
 
-// POST /api/auth/demo — logs in instantly as seeded student Arun K (21CS042)
+// POST /api/auth/demo — instant sign-in as a sample account, for tests and local development only
 authRouter.post('/demo', async (req, res) => {
   const { role, outletCode } = (req.body || {}) as { role?: string; outletCode?: string };
   let user: any;
 
-  if (IS_HOSTED && (role === 'admin' || role === 'staff')) {
-    res.status(403).json({ error: 'This demo is turned off on the public site.' });
+  if (IS_HOSTED) {
+    res.status(403).json({ error: 'The demo is turned off on the public site.' });
     return;
   }
 

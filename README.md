@@ -46,9 +46,9 @@ Copy `.env.example` to `.env`:
 
 ## Demo Credentials (Password: `demo1234`)
 
-On the public site only the student demo works. Set the real admin password with `npm --prefix backend run admin:password` (it reads the new password from standard input).
+These sample accounts work only on a local copy, never on the public site. Set the real admin password with `npm --prefix backend run admin:password` (it reads the new password from standard input).
 
-- **Student**: Roll `21CS042` (`Arun K`, rich 60-day history & usuals) — or click **Try the demo**
+- **Student**: Roll `21CS042` (`Arun K`, rich 60-day history & usuals)
 - **Z Cafe Staff**: `staff.zc@smartbite.campus`
 - **ChatSpot Staff**: `staff.ct@smartbite.campus`
 - **College Cafe Day Staff**: `staff.ccd@smartbite.campus`

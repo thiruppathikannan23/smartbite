@@ -33,14 +33,14 @@ const post = async (path: string, body: unknown) =>
     })
   ).status;
 
-it('allows the student demo but not the outlet or admin demo', async () => {
-  assert.equal(await post('/api/auth/demo', { role: 'student' }), 200);
+it('has no demo sign-in', async () => {
+  assert.equal(await post('/api/auth/demo', { role: 'student' }), 403);
   assert.equal(await post('/api/auth/demo', { role: 'staff', outletCode: 'ZC' }), 403);
   assert.equal(await post('/api/auth/demo', { role: 'admin' }), 403);
 });
 
-it('refuses the public demo password for outlet and admin accounts', async () => {
-  for (const identifier of ['admin@smartbite.campus', 'staff.zc@smartbite.campus']) {
+it('refuses the public demo password for every sample account', async () => {
+  for (const identifier of ['admin@smartbite.campus', 'staff.zc@smartbite.campus', '21CS042']) {
     assert.equal(await post('/api/auth/login', { identifier, password: 'demo1234' }), 403);
   }
 });

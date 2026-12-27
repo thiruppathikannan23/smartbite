@@ -45,7 +45,7 @@ function Choice<T extends string>({
 }
 
 export const WelcomePage: React.FC = () => {
-  const { user, login, signup, loginDemo } = useAuth();
+  const { user, login, signup } = useAuth();
   const navigate = useNavigate();
   const layout = useLayoutMetrics();
 
@@ -64,7 +64,6 @@ export const WelcomePage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [demoRoles, setDemoRoles] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
   const isOutlet = section === 'outlet';
@@ -86,15 +85,6 @@ export const WelcomePage: React.FC = () => {
       .catch(() => setOutletsFailed(true));
   };
   useEffect(loadOutlets, []);
-
-  useEffect(() => {
-    apiFetch<{ demoRoles: string[] }>('/api/auth/options')
-      .then((res) => setDemoRoles(res.demoRoles))
-      .catch(() => {});
-  }, []);
-
-  const canDemoSection = demoRoles.includes(isOutlet ? 'staff' : 'student');
-  const canDemoAdmin = demoRoles.includes('admin');
 
   // The effect above sends the person to the right page once they are signed in
   const run = async (action: () => Promise<AuthUser | null>) => {
@@ -383,41 +373,6 @@ export const WelcomePage: React.FC = () => {
             </button>
           </form>
 
-          {!isSignup && (canDemoSection || canDemoAdmin) && (
-            <>
-              <div className="welcome-divider">or try the demo</div>
-              <div className="welcome-demos">
-                {canDemoSection && (
-                  <button
-                    type="button"
-                    className="sb-btn sb-btn-ghost"
-                    onClick={() =>
-                      run(() =>
-                        isOutlet ? loginDemo('staff', selectedOutlet?.code) : loginDemo('student')
-                      )
-                    }
-                    disabled={busy || (isOutlet && !selectedOutlet)}
-                  >
-                    {isOutlet
-                      ? selectedOutlet
-                        ? `${selectedOutlet.name} demo`
-                        : 'Choose an outlet first'
-                      : 'Student demo'}
-                  </button>
-                )}
-                {canDemoAdmin && (
-                  <button
-                    type="button"
-                    className="sb-btn sb-btn-ghost"
-                    onClick={() => run(() => loginDemo('admin'))}
-                    disabled={busy}
-                  >
-                    Admin demo
-                  </button>
-                )}
-              </div>
-            </>
-          )}
         </section>
       </div>
     </main>

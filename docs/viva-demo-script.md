@@ -3,7 +3,7 @@
 ## Minute 0:00 – 0:45 | Problem & Welcome Showcase
 1. Open `http://localhost:5173`.
 2. Highlight the **editorial UI** (`#F6F1E7` cream, `Instrument Serif`, `#12372A` forest green, `#E07A2F` orange) and the live `<Queue />` showcase stage autoplaying behind the login card.
-3. Click **Try the demo (Arun K · 21CS042)** for instant JWT student sign-in.
+3. On your local copy, sign in as Arun K (`21CS042`, password `demo1234`). On the public site, use your own account.
 
 ## Minute 0:45 – 1:45 | Signature Queue Stage & AI Discovery
 1. Demonstrate the **hand-written `requestAnimationFrame` Queue stage**:
