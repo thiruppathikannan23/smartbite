@@ -17,10 +17,10 @@
 2. Add a second item (e.g. Pesto Sourdough at Z Cafe) via the **Customise** sheet to show multi-outlet cart splitting.
 3. Open **Bag & Pickup**, switch to **Schedule AI slot**, point out `Quiet / Moderate / Busy` labels and the **Best slot** badge, pay via the **Mock UPI** sheet, and open the generated **QR Digital Token** (`ZC-xxx`).
 
-## Minute 2:45 – 3:45 | Live Staff Kitchen & Real-Time SSE
+## Minute 2:45 – 3:45 | Live Staff Kitchen & Live Updates
 1. Open a second tab/window signed in as **Z Cafe Staff** (or via Admin -> Staff Board).
 2. Show the newly placed order appearing live on the **Kanban New column** with countdown timer.
-3. Click **Start preparing** -> **Mark ready** on the Staff Board and switch back to the Student tab to show the **SSE status stepper** and **Ready toast** updating instantaneously without page refresh.
+3. Click **Start preparing** -> **Mark ready** on the Staff Board and switch back to the Student tab to show the **live status stepper** and **Ready toast** updating within a few seconds without page refresh.
 
 ## Minute 3:45 – 5:00 | Admin Analytics, AI Insights & Live Lunch Rush
 1. Open the **Admin Console** (`admin@smartbite.campus`).

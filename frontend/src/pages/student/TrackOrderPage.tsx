@@ -60,9 +60,8 @@ export const TrackOrderPage: React.FC = () => {
   }, [id]);
 
   useEffect(() => {
-    if (lastOrderEvent && lastOrderEvent.order?.id === id) {
-      setOrder(lastOrderEvent.order);
-    }
+    const updated = lastOrderEvent?.orders.find((o) => o.id === id);
+    if (updated) setOrder(updated);
   }, [lastOrderEvent, id]);
 
   const handleCancel = async () => {
@@ -232,7 +231,7 @@ export const TrackOrderPage: React.FC = () => {
                 marginBottom: '6px',
               }}
             >
-              AI estimate · live SSE
+              AI estimate · live
             </span>
             <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '28px', fontWeight: 400, margin: 0 }}>
               {order.status === 'ready'

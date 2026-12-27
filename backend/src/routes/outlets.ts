@@ -1,21 +1,25 @@
-import { Router } from 'express';
+import { asyncRouter } from '../middleware/asyncRouter.js';
 import { db } from '../db/client.js';
 import { campusConfig } from '../config.js';
-import { AuthedRequest, requireAuth, requireRole } from '../middleware/auth.js';
-import { broadcastEvent } from '../services/sse.js';
+import { AuthedRequest, requireAuth, requireOwnOutlet, requireRole } from '../middleware/auth.js';
 import { forecastDemandFallback } from '../ai-fallback/engine.js';
 
-export const outletsRouter = Router();
+export const outletsRouter = asyncRouter();
 
-export function computeLiveOutletState(outlet: any) {
-  const activeOrders = db
-    .prepare(
-      `SELECT COUNT(*) as queue_len, COALESCE(SUM(order_prep_weight), 0) as prep_ahead
-       FROM orders
-       WHERE outlet_id = ? AND status IN ('received', 'preparing')`
-    )
-    .get(outlet.id) as { queue_len: number; prep_ahead: number };
+const LIVE_OUTLETS_SQL = `
+  SELECT o.*, q.queue_len, q.prep_ahead
+  FROM outlets o
+  CROSS JOIN LATERAL (
+    SELECT COUNT(*) as queue_len, COALESCE(SUM(order_prep_weight), 0) as prep_ahead
+    FROM orders WHERE outlet_id = o.id AND status IN ('received', 'preparing')
+  ) q`;
 
+export async function loadLiveOutlets() {
+  const rows = await db.prepare(`${LIVE_OUTLETS_SQL} ORDER BY o.sort_order ASC`).all();
+  return rows.map(formatLiveOutlet);
+}
+
+function formatLiveOutlet(outlet: any) {
   const now = new Date();
   const minute = now.getHours() * 60 + now.getMinutes();
   const isBreak = campusConfig.breaks.some((b) => {
@@ -24,8 +28,8 @@ export function computeLiveOutletState(outlet: any) {
     return minute >= sh * 60 + sm - 10 && minute <= eh * 60 + em + 10;
   });
 
-  const queueLen = activeOrders?.queue_len ?? 0;
-  const prepAhead = activeOrders?.prep_ahead ?? 0;
+  const queueLen = outlet.queue_len;
+  const prepAhead = outlet.prep_ahead;
   const staff = Math.max(1, outlet.active_staff || 3);
   const rushPenalty = outlet.rush_mode ? 3.5 : 0;
   const breakPenalty = isBreak ? 2.0 : 0;
@@ -57,9 +61,11 @@ export function computeLiveOutletState(outlet: any) {
 }
 
 // GET /api/outlets
-outletsRouter.get('/', (_req, res) => {
-  const outlets = db.prepare(`SELECT * FROM outlets ORDER BY sort_order ASC`).all() as any[];
-  const menuRows = db.prepare(`SELECT * FROM menu_items ORDER BY sort_order ASC`).all() as any[];
+outletsRouter.get('/', async (_req, res) => {
+  const [outlets, menuRows] = await Promise.all([
+    loadLiveOutlets(),
+    db.prepare(`SELECT * FROM menu_items ORDER BY sort_order ASC`).all(),
+  ]);
 
   const menuByOutlet = new Map<string, any[]>();
   for (const m of menuRows) {
@@ -81,20 +87,14 @@ outletsRouter.get('/', (_req, res) => {
     menuByOutlet.set(m.outlet_id, list);
   }
 
-  const enriched = outlets.map((o) => {
-    const state = computeLiveOutletState(o);
-    return {
-      ...state,
-      menu: menuByOutlet.get(o.id) || [],
-    };
-  });
+  const enriched = outlets.map((o) => ({ ...o, menu: menuByOutlet.get(o.id) || [] }));
 
   res.json({ outlets: enriched, campus: campusConfig });
 });
 
 // GET /api/outlets/:id/menu
-outletsRouter.get('/:id/menu', (req, res) => {
-  const items = db
+outletsRouter.get('/:id/menu', async (req, res) => {
+  const items = await db
     .prepare(`SELECT * FROM menu_items WHERE outlet_id = ? ORDER BY sort_order ASC`)
     .all(req.params.id) as any[];
 
@@ -117,8 +117,8 @@ outletsRouter.get('/:id/menu', (req, res) => {
 });
 
 // GET /api/outlets/student/usuals — most ordered dishes for the logged-in student
-outletsRouter.get('/student/usuals', requireAuth, (req: AuthedRequest, res) => {
-  const rows = db
+outletsRouter.get('/student/usuals', requireAuth, async (req: AuthedRequest, res) => {
+  const rows = await db
     .prepare(
       `SELECT mi.id, mi.outlet_id, mi.name, mi.description, mi.category, mi.price, mi.is_veg,
               mi.spice_level, mi.prep_weight, mi.available, mi.options_json, mi.packshot_key,
@@ -129,8 +129,8 @@ outletsRouter.get('/student/usuals', requireAuth, (req: AuthedRequest, res) => {
        JOIN menu_items mi ON oi.menu_item_id = mi.id
        JOIN outlets o ON mi.outlet_id = o.id
        WHERE ord.user_id = ? AND ord.status != 'cancelled'
-       GROUP BY mi.id
-       ORDER BY order_count DESC
+       GROUP BY mi.id, o.id
+       ORDER BY order_count DESC, mi.id
        LIMIT 6`
     )
     .all(req.user!.userId) as any[];
@@ -157,8 +157,8 @@ outletsRouter.get('/student/usuals', requireAuth, (req: AuthedRequest, res) => {
 });
 
 // GET /api/outlets/student/stats — AI-estimated minutes saved, order count, favourite outlet
-outletsRouter.get('/student/stats', requireAuth, (req: AuthedRequest, res) => {
-  const agg = db
+outletsRouter.get('/student/stats', requireAuth, async (req: AuthedRequest, res) => {
+  const agg = await db
     .prepare(
       `SELECT COUNT(*) as total_orders,
               COALESCE(SUM(total_amount), 0) as total_spent,
@@ -168,7 +168,7 @@ outletsRouter.get('/student/stats', requireAuth, (req: AuthedRequest, res) => {
     )
     .get(req.user!.userId) as { total_orders: number; total_spent: number; avg_wait: number };
 
-  const fav = db
+  const fav = await db
     .prepare(
       `SELECT o.name, COUNT(*) as c
        FROM orders ord JOIN outlets o ON ord.outlet_id = o.id
@@ -189,8 +189,8 @@ outletsRouter.get('/student/stats', requireAuth, (req: AuthedRequest, res) => {
 });
 
 // PATCH /api/outlets/:id/ops — staff/admin updates rush mode, slot capacity, staff count, hours
-outletsRouter.patch('/:id/ops', requireAuth, requireRole('staff', 'admin'), (req: AuthedRequest, res) => {
-  const outlet = db.prepare(`SELECT * FROM outlets WHERE id = ?`).get(req.params.id) as any;
+outletsRouter.patch('/:id/ops', requireAuth, requireRole('staff', 'admin'), requireOwnOutlet, async (req: AuthedRequest, res) => {
+  const outlet = await db.prepare(`SELECT * FROM outlets WHERE id = ?`).get(req.params.id) as any;
   if (!outlet) {
     res.status(404).json({ error: 'Outlet not found' });
     return;
@@ -204,7 +204,7 @@ outletsRouter.patch('/:id/ops', requireAuth, requireRole('staff', 'admin'), (req
     tagline?: string;
   };
 
-  db.prepare(
+  await db.prepare(
     `UPDATE outlets SET
       rush_mode = ?,
       slot_capacity = ?,
@@ -223,9 +223,7 @@ outletsRouter.patch('/:id/ops', requireAuth, requireRole('staff', 'admin'), (req
     outlet.id
   );
 
-  const updated = db.prepare(`SELECT * FROM outlets WHERE id = ?`).get(outlet.id);
-  const live = computeLiveOutletState(updated);
-  broadcastEvent('outlet:updated', live);
+  const live = formatLiveOutlet(await db.prepare(`${LIVE_OUTLETS_SQL} WHERE o.id = ?`).get(outlet.id));
   res.json({ outlet: live });
 });
 
@@ -233,9 +231,9 @@ outletsRouter.patch('/:id/ops', requireAuth, requireRole('staff', 'admin'), (req
 outletsRouter.patch(
   '/:id/menu/:itemId',
   requireAuth,
-  requireRole('staff', 'admin'),
-  (req: AuthedRequest, res) => {
-    const item = db
+  requireRole('staff', 'admin'), requireOwnOutlet,
+  async (req: AuthedRequest, res) => {
+    const item = await db
       .prepare(`SELECT * FROM menu_items WHERE id = ? AND outlet_id = ?`)
       .get(req.params.itemId, req.params.id) as any;
     if (!item) {
@@ -251,7 +249,7 @@ outletsRouter.patch(
       description?: string;
     };
 
-    db.prepare(
+    await db.prepare(
       `UPDATE menu_items SET
         available = ?,
         prep_weight = ?,
@@ -268,7 +266,7 @@ outletsRouter.patch(
       item.id
     );
 
-    const updated = db.prepare(`SELECT * FROM menu_items WHERE id = ?`).get(item.id) as any;
+    const updated = await db.prepare(`SELECT * FROM menu_items WHERE id = ?`).get(item.id) as any;
     res.json({
       item: {
         id: updated.id,
@@ -289,8 +287,8 @@ outletsRouter.patch(
 );
 
 // GET /api/outlets/:id/staff-summary — 2h schedule timeline, AI prep suggestions, EOD stats
-outletsRouter.get('/:id/staff-summary', requireAuth, requireRole('staff', 'admin'), (req, res) => {
-  const outlet = db.prepare(`SELECT * FROM outlets WHERE id = ?`).get(req.params.id) as any;
+outletsRouter.get('/:id/staff-summary', requireAuth, requireRole('staff', 'admin'), requireOwnOutlet, async (req, res) => {
+  const outlet = await db.prepare(`SELECT * FROM outlets WHERE id = ?`).get(req.params.id) as any;
   if (!outlet) {
     res.status(404).json({ error: 'Outlet not found' });
     return;
@@ -299,7 +297,7 @@ outletsRouter.get('/:id/staff-summary', requireAuth, requireRole('staff', 'admin
   const now = new Date();
   const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
 
-  const eod = db
+  const eod = await db
     .prepare(
       `SELECT COUNT(*) as total_orders,
               COALESCE(SUM(total_amount), 0) as revenue,
@@ -311,20 +309,23 @@ outletsRouter.get('/:id/staff-summary', requireAuth, requireRole('staff', 'admin
 
   // 2-hour 5-min scheduled slot timeline (24 slots)
   const startMs = Math.floor(now.getTime() / (5 * 60_000)) * (5 * 60_000);
+  const slotRows = (await db
+    .prepare(
+      `SELECT pickup_at FROM orders
+       WHERE outlet_id = ? AND status IN ('received', 'preparing', 'ready')
+       AND pickup_at BETWEEN ? AND ?`
+    )
+    .all(
+      outlet.id,
+      new Date(startMs - 2.5 * 60_000).toISOString(),
+      new Date(startMs + 77.5 * 60_000).toISOString()
+    )) as Array<{ pickup_at: string }>;
   const timeline = [];
   for (let i = 0; i < 16; i++) {
     const slotDt = new Date(startMs + i * 5 * 60_000);
     const w0 = new Date(slotDt.getTime() - 2.5 * 60_000).toISOString();
     const w1 = new Date(slotDt.getTime() + 2.5 * 60_000).toISOString();
-    const c = (
-      db
-        .prepare(
-          `SELECT COUNT(*) as cnt FROM orders
-           WHERE outlet_id = ? AND status IN ('received', 'preparing', 'ready')
-           AND pickup_at BETWEEN ? AND ?`
-        )
-        .get(outlet.id, w0, w1) as { cnt: number }
-    ).cnt;
+    const c = slotRows.filter((r) => r.pickup_at >= w0 && r.pickup_at <= w1).length;
     timeline.push({
       label: slotDt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false }),
       orders: c,
@@ -332,10 +333,10 @@ outletsRouter.get('/:id/staff-summary', requireAuth, requireRole('staff', 'admin
     });
   }
 
-  const forecast = forecastDemandFallback(outlet.id, 2);
+  const forecast = await forecastDemandFallback(outlet.id, 2);
   const nextHourOrders = forecast.buckets.slice(0, 4).reduce((s, b) => s + (b.byOutlet[outlet.code] || 0), 0);
 
-  const topItem = db
+  const topItem = await db
     .prepare(
       `SELECT mi.name, COUNT(*) as cnt FROM order_items oi
        JOIN menu_items mi ON oi.menu_item_id = mi.id
@@ -353,7 +354,7 @@ outletsRouter.get('/:id/staff-summary', requireAuth, requireRole('staff', 'admin
     prepSuggestions.unshift('Rush mode enabled: predicted wait buffer +3 min active and slots throttled.');
   }
 
-  const timingCounts = db
+  const timingCounts = await db
     .prepare(
       `SELECT timing_window_id, COUNT(*) as cnt
        FROM orders

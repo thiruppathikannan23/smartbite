@@ -69,7 +69,7 @@ export const HomePage: React.FC = () => {
     }
   }, [searchParams, setSearchParams]);
 
-  // Merge live SSE outlet wait updates
+  // Merge live outlet wait updates
   const liveOutlets = useMemo(
     () =>
       outlets.map((o) => {

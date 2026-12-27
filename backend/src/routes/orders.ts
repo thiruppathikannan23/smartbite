@@ -1,20 +1,51 @@
-import { Router } from 'express';
+import { asyncRouter } from '../middleware/asyncRouter.js';
 import { db } from '../db/client.js';
 import { campusConfig } from '../config.js';
-import { AuthedRequest, requireAuth } from '../middleware/auth.js';
-import { generateDailyToken } from '../services/tokenGenerator.js';
-import { broadcastEvent } from '../services/sse.js';
-import { predictWaitFallback } from '../ai-fallback/engine.js';
-import { computeLiveOutletState } from './outlets.js';
+import { AuthedRequest, canAccessOutlet, requireAuth } from '../middleware/auth.js';
+import { generateDailyToken, lockOutletTokens } from '../services/tokenGenerator.js';
+import { loadWaitContext, predictWaitFallback, predictWaitFrom, WaitPrediction } from '../ai-fallback/engine.js';
+import { loadLiveOutlets } from './outlets.js';
 
-export const ordersRouter = Router();
+export const ordersRouter = asyncRouter();
 
-function hydrateOrder(row: any) {
-  const items = db.prepare(`SELECT * FROM order_items WHERE order_id = ?`).all(row.id) as any[];
-  const outlet = db.prepare(`SELECT id, code, name, slug FROM outlets WHERE id = ?`).get(row.outlet_id) as any;
-  const student = db.prepare(`SELECT name, roll_no FROM users WHERE id = ?`).get(row.user_id) as any;
-  const waitInfo = predictWaitFallback(row.outlet_id, row.order_prep_weight);
+async function hydrateOrders(rows: any[]): Promise<any[]> {
+  if (rows.length === 0) return [];
+  const unique = (key: string) => [...new Set(rows.map((r) => r[key] as string))];
+  const outletIds = unique('outlet_id');
 
+  const [items, outlets, students, contexts] = await Promise.all([
+    db.prepare(`SELECT * FROM order_items WHERE order_id = ANY(?) ORDER BY id`).all(unique('id')),
+    db.prepare(`SELECT id, code, name, slug FROM outlets WHERE id = ANY(?)`).all(outletIds),
+    db.prepare(`SELECT id, name, roll_no FROM users WHERE id = ANY(?)`).all(unique('user_id')),
+    Promise.all(outletIds.map((id) => loadWaitContext(id))),
+  ]);
+
+  const itemsByOrder = new Map<string, any[]>();
+  for (const it of items) {
+    const list = itemsByOrder.get(it.order_id);
+    if (list) list.push(it);
+    else itemsByOrder.set(it.order_id, [it]);
+  }
+  const outletById = new Map(outlets.map((o) => [o.id, o]));
+  const studentById = new Map(students.map((u) => [u.id, u]));
+  const contextById = new Map(outletIds.map((id, i) => [id, contexts[i]]));
+
+  return rows.map((row) =>
+    formatOrder(
+      row,
+      itemsByOrder.get(row.id) || [],
+      outletById.get(row.outlet_id),
+      studentById.get(row.user_id),
+      predictWaitFrom(contextById.get(row.outlet_id)!, row.outlet_id, row.order_prep_weight)
+    )
+  );
+}
+
+async function hydrateOrder(row: any): Promise<any> {
+  return (await hydrateOrders([row]))[0];
+}
+
+function formatOrder(row: any, items: any[], outlet: any, student: any, waitInfo: WaitPrediction) {
   return {
     id: row.id,
     userId: row.user_id,
@@ -54,7 +85,7 @@ function hydrateOrder(row: any) {
 }
 
 // POST /api/orders — supports multi-outlet cart by splitting into one order/token per outlet
-ordersRouter.post('/', requireAuth, (req: AuthedRequest, res) => {
+ordersRouter.post('/', requireAuth, async (req: AuthedRequest, res) => {
   const {
     items,
     paymentMethod = 'UPI',
@@ -92,7 +123,7 @@ ordersRouter.post('/', requireAuth, (req: AuthedRequest, res) => {
   // Group items by outlet_id
   const byOutlet = new Map<string, Array<{ menuRow: any; quantity: number; unitPrice: number; customisation: any }>>();
   for (const reqItem of items) {
-    const menuRow = db.prepare(`SELECT * FROM menu_items WHERE id = ?`).get(reqItem.menuItemId) as any;
+    const menuRow = await db.prepare(`SELECT * FROM menu_items WHERE id = ?`).get(reqItem.menuItemId) as any;
     if (!menuRow) {
       res.status(400).json({ error: `Menu item not found: ${reqItem.menuItemId}` });
       return;
@@ -109,23 +140,24 @@ ordersRouter.post('/', requireAuth, (req: AuthedRequest, res) => {
   const createdOrders: any[] = [];
   const now = new Date();
 
-  const tx = db.transaction(() => {
+  await db.transaction(async () => {
+    await lockOutletTokens([...byOutlet.keys()]);
     for (const [outletId, groupItems] of byOutlet) {
-      const outlet = db.prepare(`SELECT * FROM outlets WHERE id = ?`).get(outletId) as any;
+      const outlet = await db.prepare(`SELECT * FROM outlets WHERE id = ?`).get(outletId) as any;
       if (!outlet) continue;
 
       const orderPrepWeight = Number(
         groupItems.reduce((sum, gi) => sum + gi.menuRow.prep_weight * gi.quantity, 0).toFixed(2)
       );
       const totalAmount = groupItems.reduce((sum, gi) => sum + gi.unitPrice * gi.quantity, 0);
-      const waitPred = predictWaitFallback(outletId, orderPrepWeight, now);
-      const token = generateDailyToken(outletId, outlet.code);
+      const waitPred = await predictWaitFallback(outletId, orderPrepWeight, now);
+      const token = await generateDailyToken(outletId, outlet.code);
       const orderId = `ord-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const resolvedPickup = pickupAt
         ? pickupAt
         : new Date(now.getTime() + waitPred.predictedMin * 60_000).toISOString();
 
-      db.prepare(
+      await db.prepare(
         `INSERT INTO orders (
           id, user_id, outlet_id, token, status, payment_method, total_amount,
           pickup_at, is_scheduled, timing_window_id, timing_label, placed_at, predicted_wait_min,
@@ -153,8 +185,8 @@ ordersRouter.post('/', requireAuth, (req: AuthedRequest, res) => {
         notes
       );
 
-      groupItems.forEach((gi, idx) => {
-        db.prepare(
+      for (const [idx, gi] of groupItems.entries()) {
+        await db.prepare(
           `INSERT INTO order_items (id, order_id, menu_item_id, name, quantity, unit_price, customisation_json)
            VALUES (?, ?, ?, ?, ?, ?, ?)`
         ).run(
@@ -166,53 +198,43 @@ ordersRouter.post('/', requireAuth, (req: AuthedRequest, res) => {
           gi.unitPrice,
           JSON.stringify(gi.customisation)
         );
-      });
+      }
 
-      const orderRow = db.prepare(`SELECT * FROM orders WHERE id = ?`).get(orderId);
-      createdOrders.push(hydrateOrder(orderRow));
+      const orderRow = await db.prepare(`SELECT * FROM orders WHERE id = ?`).get(orderId);
+      createdOrders.push(await hydrateOrder(orderRow));
     }
   });
-
-  tx();
-
-  for (const ord of createdOrders) {
-    broadcastEvent('order:created', ord);
-    const outletRow = db.prepare(`SELECT * FROM outlets WHERE id = ?`).get(ord.outletId);
-    if (outletRow) {
-      broadcastEvent('outlet:updated', computeLiveOutletState(outletRow));
-    }
-  }
 
   res.status(201).json({ orders: createdOrders });
 });
 
 // GET /api/orders — student's orders, or outlet orders for staff, or live orders for admin
-ordersRouter.get('/', requireAuth, (req: AuthedRequest, res) => {
+ordersRouter.get('/', requireAuth, async (req: AuthedRequest, res) => {
   const { outletId, limit = '30' } = req.query as { outletId?: string; limit?: string };
   const lim = Math.max(1, Math.min(100, Number(limit) || 30));
 
   let rows: any[];
   if (req.user!.role === 'staff') {
-    const targetOutlet = outletId || req.user!.outletId;
-    rows = db
+    const targetOutlet = req.user!.outletId;
+    rows = await db
       .prepare(
         `SELECT * FROM orders WHERE outlet_id = ? AND is_synthetic = 0
          ORDER BY placed_at DESC LIMIT ?`
       )
       .all(targetOutlet, lim);
   } else if (req.user!.role === 'admin' && outletId) {
-    rows = db
+    rows = await db
       .prepare(
         `SELECT * FROM orders WHERE outlet_id = ? AND is_synthetic = 0
          ORDER BY placed_at DESC LIMIT ?`
       )
       .all(outletId, lim);
   } else if (req.user!.role === 'admin' && req.query.scope === 'all') {
-    rows = db
+    rows = await db
       .prepare(`SELECT * FROM orders WHERE is_synthetic = 0 ORDER BY placed_at DESC LIMIT ?`)
       .all(lim);
   } else {
-    rows = db
+    rows = await db
       .prepare(
         `SELECT * FROM orders WHERE user_id = ? AND status != 'cancelled'
          ORDER BY placed_at DESC LIMIT ?`
@@ -220,12 +242,35 @@ ordersRouter.get('/', requireAuth, (req: AuthedRequest, res) => {
       .all(req.user!.userId, lim);
   }
 
-  res.json({ orders: rows.map(hydrateOrder) });
+  res.json({ orders: await hydrateOrders(rows) });
+});
+
+// GET /api/orders/updates?since=... — orders changed since the last check, only those this
+// account may see, plus live waits. Polled by open pages; must stay above /:id.
+ordersRouter.get('/updates', requireAuth, async (req: AuthedRequest, res) => {
+  const { role, userId, outletId } = req.user!;
+  const since = new Date(String(req.query.since || ''));
+  const scope = role === 'student' ? 'user_id = ?' : role === 'staff' ? 'outlet_id = ?' : 'is_synthetic = 0';
+  const scopeArgs = role === 'student' ? [userId] : role === 'staff' ? [outletId] : [];
+
+  const [clock, outlets, rows] = await Promise.all([
+    db.prepare(`SELECT now() as now`).get(),
+    loadLiveOutlets(),
+    Number.isNaN(since.getTime())
+      ? []
+      : db
+          .prepare(
+            `SELECT * FROM orders WHERE updated_at > ?::timestamptz - interval '10 seconds' AND ${scope}
+             ORDER BY updated_at ASC LIMIT 100`
+          )
+          .all(since.toISOString(), ...scopeArgs),
+  ]);
+  res.json({ now: new Date(clock.now).toISOString(), outlets, orders: await hydrateOrders(rows) });
 });
 
 // GET /api/orders/:id
-ordersRouter.get('/:id', requireAuth, (req: AuthedRequest, res) => {
-  const row = db.prepare(`SELECT * FROM orders WHERE id = ?`).get(req.params.id) as any;
+ordersRouter.get('/:id', requireAuth, async (req: AuthedRequest, res) => {
+  const row = await db.prepare(`SELECT * FROM orders WHERE id = ?`).get(req.params.id) as any;
   if (!row) {
     res.status(404).json({ error: 'Order not found' });
     return;
@@ -234,11 +279,15 @@ ordersRouter.get('/:id', requireAuth, (req: AuthedRequest, res) => {
     res.status(403).json({ error: 'Forbidden' });
     return;
   }
-  res.json({ order: hydrateOrder(row) });
+  if (req.user!.role === 'staff' && !canAccessOutlet(req.user!, row.outlet_id)) {
+    res.status(403).json({ error: 'This order belongs to another outlet' });
+    return;
+  }
+  res.json({ order: await hydrateOrder(row) });
 });
 
 // PATCH /api/orders/:id/status
-ordersRouter.patch('/:id/status', requireAuth, (req: AuthedRequest, res) => {
+ordersRouter.patch('/:id/status', requireAuth, async (req: AuthedRequest, res) => {
   const { status } = req.body as { status?: string };
   const valid = ['received', 'preparing', 'ready', 'collected', 'cancelled'];
   if (!status || !valid.includes(status)) {
@@ -246,9 +295,14 @@ ordersRouter.patch('/:id/status', requireAuth, (req: AuthedRequest, res) => {
     return;
   }
 
-  const row = db.prepare(`SELECT * FROM orders WHERE id = ?`).get(req.params.id) as any;
+  const row = await db.prepare(`SELECT * FROM orders WHERE id = ?`).get(req.params.id) as any;
   if (!row) {
     res.status(404).json({ error: 'Order not found' });
+    return;
+  }
+
+  if (req.user!.role === 'staff' && !canAccessOutlet(req.user!, row.outlet_id)) {
+    res.status(403).json({ error: 'This order belongs to another outlet' });
     return;
   }
 
@@ -267,36 +321,30 @@ ordersRouter.patch('/:id/status', requireAuth, (req: AuthedRequest, res) => {
     actualWaitMin = Number(Math.max(1, (Date.now() - placedMs) / 60_000).toFixed(1));
   }
 
-  db.prepare(
+  await db.prepare(
     `UPDATE orders SET
       status = ?,
       preparing_at = CASE WHEN ? = 'preparing' AND preparing_at IS NULL THEN ? ELSE preparing_at END,
       ready_at = CASE WHEN ? = 'ready' AND ready_at IS NULL THEN ? ELSE ready_at END,
       collected_at = CASE WHEN ? = 'collected' AND collected_at IS NULL THEN ? ELSE collected_at END,
-      actual_wait_min = ?
+      actual_wait_min = ?,
+      updated_at = now()
      WHERE id = ?`
   ).run(status, status, nowIso, status, nowIso, status, nowIso, actualWaitMin, row.id);
 
-  const updated = hydrateOrder(db.prepare(`SELECT * FROM orders WHERE id = ?`).get(row.id));
-  broadcastEvent('order:status', updated);
-
-  const outletRow = db.prepare(`SELECT * FROM outlets WHERE id = ?`).get(row.outlet_id);
-  if (outletRow) {
-    broadcastEvent('outlet:updated', computeLiveOutletState(outletRow));
-  }
-
+  const updated = await hydrateOrder(await db.prepare(`SELECT * FROM orders WHERE id = ?`).get(row.id));
   res.json({ order: updated });
 });
 
 // POST /api/orders/:id/rating
-ordersRouter.post('/:id/rating', requireAuth, (req: AuthedRequest, res) => {
+ordersRouter.post('/:id/rating', requireAuth, async (req: AuthedRequest, res) => {
   const { rating } = req.body as { rating?: number };
   const score = Math.max(1, Math.min(5, Math.round(Number(rating) || 5)));
-  const row = db.prepare(`SELECT * FROM orders WHERE id = ?`).get(req.params.id) as any;
+  const row = await db.prepare(`SELECT * FROM orders WHERE id = ?`).get(req.params.id) as any;
   if (!row || row.user_id !== req.user!.userId) {
     res.status(404).json({ error: 'Order not found' });
     return;
   }
-  db.prepare(`UPDATE orders SET rating = ? WHERE id = ?`).run(score, row.id);
+  await db.prepare(`UPDATE orders SET rating = ? WHERE id = ?`).run(score, row.id);
   res.json({ ok: true, rating: score });
 });

@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { db, ensureSchema } from './client.js';
-import { campusConfig } from '../config.js';
+import { campusConfig, DEMO_PASSWORD } from '../config.js';
 import { SEED_MENU_ITEMS, SEED_OUTLETS } from './seedData.js';
 
 // Deterministic Mulberry32 PRNG for reproducible 60-day history
@@ -38,10 +38,15 @@ function breakMultiplierAt(minuteOfDay: number): { mult: number; isBreak: number
   return { mult, isBreak };
 }
 
-export function runSeed(forceReset = false): void {
-  ensureSchema();
+function collectRows(table: string, columns: string[]) {
+  const rows: unknown[][] = [];
+  return { table, columns, rows, run: (...values: unknown[]) => void rows.push(values) };
+}
 
-  const existingUsers = (db.prepare('SELECT COUNT(*) as c FROM users').get() as { c: number }).c;
+export async function runSeed(forceReset = false): Promise<void> {
+  await ensureSchema();
+
+  const existingUsers = (await db.prepare('SELECT COUNT(*) as c FROM users').get() as { c: number }).c;
   if (existingUsers > 0 && !forceReset) {
     console.log('[seed] Database already seeded. Skipping (use npm run reset to rebuild).');
     return;
@@ -49,57 +54,23 @@ export function runSeed(forceReset = false): void {
 
   console.log('[seed] Seeding SmartBite database with 60-day synthetic history...');
 
-  if (forceReset) {
-    db.exec(`
-      DELETE FROM order_items;
-      DELETE FROM orders;
-      DELETE FROM slot_capacity;
-      DELETE FROM menu_items;
-      DELETE FROM outlets;
-      DELETE FROM users;
-      DELETE FROM ai_metrics;
-    `);
-  }
-
   const rng = createRng(42026);
   const now = new Date();
-  const passwordHash = bcrypt.hashSync('demo1234', 8);
+  const passwordHash = bcrypt.hashSync(DEMO_PASSWORD, 8);
 
-  const insertUser = db.prepare(`
-    INSERT INTO users (id, role, name, roll_no, email, password_hash, department, year, phone, outlet_id, prefs_json, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+  const insertUser = collectRows('users', ['id', 'role', 'name', 'roll_no', 'email', 'password_hash', 'department', 'year', 'phone', 'outlet_id', 'prefs_json', 'created_at']);
 
-  const insertOutlet = db.prepare(`
-    INSERT INTO outlets (id, code, slug, name, tagline, description, open_time, close_time, active_staff, rush_mode, slot_capacity, sort_order)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+  const insertOutlet = collectRows('outlets', ['id', 'code', 'slug', 'name', 'tagline', 'description', 'open_time', 'close_time', 'active_staff', 'rush_mode', 'slot_capacity', 'sort_order']);
 
-  const insertMenu = db.prepare(`
-    INSERT INTO menu_items (id, outlet_id, name, description, category, price, is_veg, spice_level, prep_weight, available, options_json, packshot_key, sort_order)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+  const insertMenu = collectRows('menu_items', ['id', 'outlet_id', 'name', 'description', 'category', 'price', 'is_veg', 'spice_level', 'prep_weight', 'available', 'options_json', 'packshot_key', 'sort_order']);
 
-  const insertOrder = db.prepare(`
-    INSERT INTO orders (
-      id, user_id, outlet_id, token, status, payment_method, total_amount,
-      pickup_at, is_scheduled, placed_at, preparing_at, ready_at, collected_at,
-      predicted_wait_min, actual_wait_min, queue_length_at_order, prep_weight_ahead,
-      order_prep_weight, active_staff_at_order, rush_mode_at_order, rating, notes, is_synthetic
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+  const insertOrder = collectRows('orders', ['id', 'user_id', 'outlet_id', 'token', 'status', 'payment_method', 'total_amount', 'pickup_at', 'is_scheduled', 'placed_at', 'preparing_at', 'ready_at', 'collected_at', 'predicted_wait_min', 'actual_wait_min', 'queue_length_at_order', 'prep_weight_ahead', 'order_prep_weight', 'active_staff_at_order', 'rush_mode_at_order', 'rating', 'notes', 'is_synthetic']);
 
-  const insertOrderItem = db.prepare(`
-    INSERT INTO order_items (id, order_id, menu_item_id, name, quantity, unit_price, customisation_json)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `);
+  const insertOrderItem = collectRows('order_items', ['id', 'order_id', 'menu_item_id', 'name', 'quantity', 'unit_price', 'customisation_json']);
 
-  const insertMetric = db.prepare(`
-    INSERT INTO ai_metrics (id, model_name, metrics_json, feature_importances_json, sample_count, trained_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `);
+  const insertMetric = collectRows('ai_metrics', ['id', 'model_name', 'metrics_json', 'feature_importances_json', 'sample_count', 'trained_at']);
 
-  const tx = db.transaction(() => {
+  const buildRows = () => {
     // 1. Outlets
     for (const o of SEED_OUTLETS) {
       insertOutlet.run(
@@ -489,14 +460,28 @@ export function runSeed(forceReset = false): void {
       orderSeq - 1,
       now.toISOString()
     );
-  });
+  };
 
-  tx();
-  const totalOrders = (db.prepare('SELECT COUNT(*) as c FROM orders').get() as { c: number }).c;
+  buildRows();
+  await db.transaction(async () => {
+    if (forceReset) {
+      await db
+        .prepare(
+          `TRUNCATE order_items, orders, slot_capacity, menu_items, outlets, users, ai_metrics`
+        )
+        .run();
+    }
+    // Parents before children, for the foreign keys
+    for (const set of [insertOutlet, insertMenu, insertUser, insertOrder, insertOrderItem, insertMetric]) {
+      await db.insertMany(set.table, set.columns, set.rows);
+    }
+  });
+  const totalOrders = (await db.prepare('SELECT COUNT(*) as c FROM orders').get() as { c: number }).c;
   console.log(`[seed] Complete! Seeded 4 outlets, 32 menu items, 12 users, and ${totalOrders} orders.`);
 }
 
 // Execute when run directly via tsx src/db/seed.ts
 if (process.argv[1]?.endsWith('seed.ts')) {
-  runSeed(false);
+  await runSeed(false);
+  await db.close();
 }

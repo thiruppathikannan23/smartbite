@@ -22,13 +22,34 @@ export interface AuthUser {
   year: string | null;
   phone: string | null;
   outletId: string | null;
+  memberType: 'student' | 'college_staff' | null;
   prefs: UserPrefs;
+}
+
+export type AccountSection = 'user' | 'outlet';
+
+export interface SignupInput {
+  section: AccountSection;
+  name: string;
+  email: string;
+  password: string;
+  memberType?: 'student' | 'college_staff';
+  rollNo?: string;
+  department?: string;
+  outletId?: string;
 }
 
 interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
-  login: (identifier: string, password: string) => Promise<AuthUser>;
+  login: (
+    identifier: string,
+    password: string,
+    section?: AccountSection,
+    outletId?: string
+  ) => Promise<AuthUser>;
+  /** Resolves to null when the account must be approved before signing in. */
+  signup: (input: SignupInput) => Promise<AuthUser | null>;
   loginDemo: (role?: 'student' | 'staff' | 'admin', outletCode?: string) => Promise<AuthUser>;
   updateProfile: (patch: Partial<AuthUser>) => Promise<AuthUser>;
   logout: () => void;
@@ -52,11 +73,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       .finally(() => setLoading(false));
   }, []);
 
-  const login = useCallback(async (identifier: string, password: string) => {
+  const login = useCallback(async (identifier: string, password: string, section?: AccountSection, outletId?: string) => {
     const res = await apiFetch<{ token: string; user: AuthUser }>('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ identifier, password }),
+      body: JSON.stringify({ identifier, password, section, outletId }),
     });
+    setStoredToken(res.token);
+    setUser(res.user);
+    return res.user;
+  }, []);
+
+  const signup = useCallback(async (input: SignupInput) => {
+    const res = await apiFetch<{ token: string; user: AuthUser; pending?: boolean }>('/api/auth/signup', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    if (res.pending) return null;
     setStoredToken(res.token);
     setUser(res.user);
     return res.user;
@@ -90,7 +122,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, loginDemo, updateProfile, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, signup, loginDemo, updateProfile, logout }}>
       {children}
     </AuthContext.Provider>
   );

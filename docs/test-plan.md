@@ -22,6 +22,6 @@ Verify at three required viewports with zero console errors and zero horizontal 
 3. [x] Motion A (780ms glide + blurred outgoing ghost) & Motion B (wheel 1 notch, drag + spring, click swallow).
 4. [x] Interruption poses preserved without jump; panel swaps in 40ms/30ms without blank state.
 5. [x] Student Profile uses identical two-pane Queue with student's Usuals.
-6. [x] End-to-end order flow: add -> AI schedule slot -> mock UPI -> QR token -> live Staff SSE updates.
+6. [x] End-to-end order flow: add -> AI schedule slot -> mock UPI -> QR token -> live Staff updates.
 7. [x] AI Insights displays MAE/MAPE/feature importances; "Simulate lunch rush" updates waits, slots, and alerts live.
 8. [x] `prefers-reduced-motion` disables entrance & autoplay; zero console errors.

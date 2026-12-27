@@ -51,6 +51,19 @@ export function optionalAuth(req: AuthedRequest, _res: Response, next: NextFunct
   next();
 }
 
+/** Outlet accounts may only work with their own outlet. Admins may work with any. */
+export function canAccessOutlet(user: AuthPayload, outletId: string): boolean {
+  return user.role === 'admin' || (user.role === 'staff' && user.outletId === outletId);
+}
+
+export function requireOwnOutlet(req: AuthedRequest, res: Response, next: NextFunction): void {
+  if (!req.user || !canAccessOutlet(req.user, String(req.params.id))) {
+    res.status(403).json({ error: 'This account can only manage its own outlet' });
+    return;
+  }
+  next();
+}
+
 export function requireRole(...roles: Array<'student' | 'staff' | 'admin'>) {
   return (req: AuthedRequest, res: Response, next: NextFunction): void => {
     if (!req.user) {

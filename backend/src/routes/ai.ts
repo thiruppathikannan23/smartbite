@@ -1,7 +1,7 @@
-import { Router } from 'express';
+import { asyncRouter } from '../middleware/asyncRouter.js';
 import { AI_SERVICE_URL } from '../config.js';
 import { db } from '../db/client.js';
-import { AuthedRequest, optionalAuth } from '../middleware/auth.js';
+import { AuthedRequest, optionalAuth, requireAuth, requireRole } from '../middleware/auth.js';
 import {
   forecastDemandFallback,
   optimizeSlotsFallback,
@@ -10,9 +10,10 @@ import {
   runAssistantFallback,
 } from '../ai-fallback/engine.js';
 
-export const aiRouter = Router();
+export const aiRouter = asyncRouter();
 
-async function proxyAi<T>(path: string, init: RequestInit | undefined, fallback: () => T): Promise<T> {
+async function proxyAi<T>(path: string, init: RequestInit | undefined, fallback: () => T | Promise<T>): Promise<T> {
+  if (!AI_SERVICE_URL) return fallback();
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 1600);
@@ -73,7 +74,7 @@ aiRouter.get('/recommend', optionalAuth, async (req: AuthedRequest, res) => {
   const query = req.query.q ? String(req.query.q) : undefined;
   const limit = req.query.limit ? Number(req.query.limit) : 6;
 
-  const dishes = recommendDishesFallback({
+  const dishes = await recommendDishesFallback({
     userId: req.user?.userId,
     vegOnly: req.query.vegOnly ? vegOnly : undefined,
     maxPrice,
@@ -97,8 +98,8 @@ aiRouter.post('/assistant', optionalAuth, async (req: AuthedRequest, res) => {
 });
 
 // GET /api/ai/metrics
-aiRouter.get('/metrics', (_req, res) => {
-  const rows = db.prepare(`SELECT * FROM ai_metrics`).all() as any[];
+aiRouter.get('/metrics', async (_req, res) => {
+  const rows = await db.prepare(`SELECT * FROM ai_metrics`).all() as any[];
   const formatted = rows.map((r) => ({
     id: r.id,
     modelName: r.model_name,
@@ -111,15 +112,15 @@ aiRouter.get('/metrics', (_req, res) => {
 });
 
 // POST /api/ai/retrain
-aiRouter.post('/retrain', async (_req, res) => {
+aiRouter.post('/retrain', requireAuth, requireRole('admin'), async (_req, res) => {
   const result = await proxyAi(
     '/retrain',
     { method: 'POST' },
-    () => {
-      const count = (db.prepare(`SELECT COUNT(*) as c FROM orders WHERE actual_wait_min IS NOT NULL`).get() as { c: number }).c;
+    async () => {
+      const count = (await db.prepare(`SELECT COUNT(*) as c FROM orders WHERE actual_wait_min IS NOT NULL`).get() as { c: number }).c;
       const nowIso = new Date().toISOString();
-      db.prepare(`UPDATE ai_metrics SET sample_count = ?, trained_at = ?`).run(count, nowIso);
-      const rows = db.prepare(`SELECT * FROM ai_metrics`).all() as any[];
+      await db.prepare(`UPDATE ai_metrics SET sample_count = ?, trained_at = ?`).run(count, nowIso);
+      const rows = await db.prepare(`SELECT * FROM ai_metrics`).all() as any[];
       return {
         retrained: true,
         engine: 'ts-fallback',

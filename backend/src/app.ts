@@ -1,18 +1,13 @@
-import express from 'express';
+import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import { campusConfig } from './config.js';
-import { runSeed } from './db/seed.js';
 import { authRouter } from './routes/auth.js';
 import { outletsRouter } from './routes/outlets.js';
 import { ordersRouter } from './routes/orders.js';
 import { aiRouter } from './routes/ai.js';
 import { adminRouter } from './routes/admin.js';
-import { addSseClient } from './services/sse.js';
-import { optionalAuth, AuthedRequest } from './middleware/auth.js';
 
 export function createApp() {
-  runSeed(false);
-
   const app = express();
   app.use(cors());
   app.use(express.json());
@@ -27,12 +22,11 @@ export function createApp() {
   app.use('/api/ai', aiRouter);
   app.use('/api/admin', adminRouter);
 
-  app.get('/api/orders/stream', optionalAuth, (req: AuthedRequest, res) => {
-    addSseClient(res, {
-      userId: req.user?.userId,
-      outletId: req.user?.outletId,
-      role: req.user?.role,
-    });
+  app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) return next(err);
+    const status = err?.status >= 400 && err.status < 500 ? err.status : 500;
+    if (status === 500) console.error('[backend]', err);
+    res.status(status).json({ error: status === 500 ? 'Something went wrong. Try again.' : 'Invalid request' });
   });
 
   return app;

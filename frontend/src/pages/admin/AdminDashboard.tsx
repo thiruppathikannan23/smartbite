@@ -23,26 +23,29 @@ import './AdminDashboard.css';
 
 export const AdminDashboard: React.FC = () => {
   const { logout } = useAuth();
-  const { lastOrderEvent, outletUpdates } = useStream();
+  const { lastOrderEvent } = useStream();
 
   const [tab, setTab] = useState<'overview' | 'analytics' | 'outlets' | 'ai'>('overview');
   const [stats, setStats] = useState<any | null>(null);
   const [outlets, setOutlets] = useState<any[]>([]);
   const [aiModels, setAiModels] = useState<any[]>([]);
+  const [requests, setRequests] = useState<any[]>([]);
   const [simulating, setSimulating] = useState(false);
   const [retraining, setRetraining] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
 
   const loadAll = async () => {
     try {
-      const [sRes, oRes, aiRes] = await Promise.all([
+      const [sRes, oRes, aiRes, rRes] = await Promise.all([
         apiFetch<any>('/api/admin/stats'),
         apiFetch<{ outlets: any[] }>('/api/outlets'),
         apiFetch<{ models: any[] }>('/api/ai/metrics'),
+        apiFetch<{ requests: any[] }>('/api/admin/outlet-requests'),
       ]);
       setStats(sRes);
       setOutlets(oRes.outlets);
       setAiModels(aiRes.models);
+      setRequests(rRes.requests);
     } catch {
       // ignore
     }
@@ -50,7 +53,24 @@ export const AdminDashboard: React.FC = () => {
 
   useEffect(() => {
     loadAll();
-  }, [lastOrderEvent?.ts, Object.keys(outletUpdates).length]);
+  }, [lastOrderEvent?.ts]);
+
+  const decideRequest = async (request: any, decision: 'approve' | 'reject') => {
+    try {
+      await apiFetch(`/api/admin/outlet-requests/${request.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ decision }),
+      });
+      setBanner(
+        decision === 'approve'
+          ? `${request.name} can now sign in for ${request.outletName}.`
+          : `${request.name}'s request was rejected.`
+      );
+    } catch (err: any) {
+      setBanner(err.message);
+    }
+    loadAll();
+  };
 
   const handleSimulateRush = async () => {
     setSimulating(true);
@@ -135,6 +155,28 @@ export const AdminDashboard: React.FC = () => {
         >
           {banner}
         </div>
+      )}
+
+      {requests.length > 0 && (
+        <section className="sb-card-surface sb-requests" aria-label="Outlet accounts waiting for approval">
+          <h2>Outlet accounts waiting for approval</h2>
+          <ul>
+            {requests.map((r) => (
+              <li key={r.id}>
+                <div>
+                  <strong>{r.name}</strong> for {r.outletName}
+                  <span>{r.email}</span>
+                </div>
+                <button type="button" className="sb-btn sb-btn-primary" onClick={() => decideRequest(r, 'approve')}>
+                  Approve
+                </button>
+                <button type="button" className="sb-btn sb-btn-ghost" onClick={() => decideRequest(r, 'reject')}>
+                  Reject
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       <div className="sb-console-tabs">

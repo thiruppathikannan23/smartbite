@@ -1,4 +1,4 @@
-PRAGMA foreign_keys = ON;
+-- SmartBite schema for Postgres (Supabase). Safe to run more than once.
 
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
   year TEXT,
   phone TEXT,
   outlet_id TEXT,
+  member_type TEXT,
   prefs_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL
 );
@@ -39,7 +40,7 @@ CREATE TABLE IF NOT EXISTS menu_items (
   price INTEGER NOT NULL,
   is_veg INTEGER NOT NULL DEFAULT 1,
   spice_level TEXT NOT NULL DEFAULT 'mild' CHECK(spice_level IN ('none', 'mild', 'medium', 'hot')),
-  prep_weight REAL NOT NULL DEFAULT 1.0,
+  prep_weight DOUBLE PRECISION NOT NULL DEFAULT 1.0,
   available INTEGER NOT NULL DEFAULT 1,
   options_json TEXT NOT NULL DEFAULT '{}',
   packshot_key TEXT NOT NULL,
@@ -62,11 +63,11 @@ CREATE TABLE IF NOT EXISTS orders (
   preparing_at TEXT,
   ready_at TEXT,
   collected_at TEXT,
-  predicted_wait_min REAL NOT NULL DEFAULT 8,
-  actual_wait_min REAL,
+  predicted_wait_min DOUBLE PRECISION NOT NULL DEFAULT 8,
+  actual_wait_min DOUBLE PRECISION,
   queue_length_at_order INTEGER NOT NULL DEFAULT 0,
-  prep_weight_ahead REAL NOT NULL DEFAULT 0,
-  order_prep_weight REAL NOT NULL DEFAULT 1.0,
+  prep_weight_ahead DOUBLE PRECISION NOT NULL DEFAULT 0,
+  order_prep_weight DOUBLE PRECISION NOT NULL DEFAULT 1.0,
   active_staff_at_order INTEGER NOT NULL DEFAULT 3,
   rush_mode_at_order INTEGER NOT NULL DEFAULT 0,
   rating INTEGER,
@@ -76,6 +77,13 @@ CREATE TABLE IF NOT EXISTS orders (
 
 CREATE INDEX IF NOT EXISTS idx_orders_outlet_placed ON orders(outlet_id, placed_at);
 CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id, placed_at);
+-- Outlet sign-ups start as pending until an admin approves them
+ALTER TABLE users ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active'
+  CHECK (status IN ('active', 'pending', 'rejected'));
+-- Lets open pages ask "what changed since I last looked?"
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+CREATE INDEX IF NOT EXISTS idx_orders_updated ON orders(updated_at);
+
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status, outlet_id);
 
 CREATE TABLE IF NOT EXISTS order_items (
@@ -106,3 +114,13 @@ CREATE TABLE IF NOT EXISTS ai_metrics (
   sample_count INTEGER NOT NULL,
   trained_at TEXT NOT NULL
 );
+
+-- Supabase exposes this schema through its public Data API. Row level security with no
+-- policies blocks that route. The backend connects as the table owner, so it is unaffected.
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE outlets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE menu_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE order_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE slot_capacity ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ai_metrics ENABLE ROW LEVEL SECURITY;

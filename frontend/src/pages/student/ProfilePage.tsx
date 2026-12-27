@@ -119,7 +119,7 @@ export const ProfilePage: React.FC = () => {
           <div className="sb-menu-header">
             <div className="sb-menu-title-row">
               <h2 className="sb-menu-title">Your details</h2>
-              <span className="sb-menu-count">ROLL {user?.rollNo || '21CS042'}</span>
+              <span className="sb-menu-count">{user?.memberType === 'college_staff' ? 'STAFF ID' : 'ROLL'} {user?.rollNo || '—'}</span>
             </div>
           </div>
 
@@ -154,7 +154,9 @@ export const ProfilePage: React.FC = () => {
                   <div className="sb-dish-body">
                     <span className="sb-dish-name">{user?.name}</span>
                     <p className="sb-dish-desc">
-                      {user?.department || 'Computer Science'} · {user?.year || '4th Year'}
+                      {[user?.department, user?.memberType === 'college_staff' ? 'College staff' : user?.year || 'Student']
+                        .filter(Boolean)
+                        .join(' · ')}
                     </p>
                     <div className="sb-dish-meta">
                       <span className="sb-ready-chip">{user?.email}</span>
@@ -249,7 +251,9 @@ export const ProfilePage: React.FC = () => {
                   <div className="sb-dish-body">
                     <span className="sb-dish-name">Minutes saved by AI</span>
                     <p className="sb-dish-desc">
-                      {stats.totalOrders} orders · Favourite: {stats.favouriteOutlet}
+                      {stats.totalOrders > 0
+                        ? `${stats.totalOrders} orders · Favourite: ${stats.favouriteOutlet}`
+                        : 'No orders yet'}
                     </p>
                     <div className="sb-dish-meta">
                       <span className="sb-ready-chip">vs. average counter queue</span>
@@ -280,7 +284,7 @@ export const ProfilePage: React.FC = () => {
                       height: isStacked ? '68px' : '112px',
                     }}
                   >
-                    SSE
+                    LIVE
                     {!isStacked && (
                       <button
                         type="button"
@@ -298,7 +302,7 @@ export const ProfilePage: React.FC = () => {
                       Ready notifications On · {user?.prefs?.defaultPickup || 'Pickup now'}
                     </p>
                     <div className="sb-dish-meta">
-                      <span className="sb-ready-chip">{user?.phone || '+91 98401 21042'}</span>
+                      <span className="sb-ready-chip">{user?.phone || 'No phone added'}</span>
                     </div>
                   </div>
                   {isStacked && (
@@ -418,7 +422,7 @@ export const ProfilePage: React.FC = () => {
 
       <CartSheet open={cartOpen} onClose={() => setCartOpen(false)} />
 
-      <BottomSheet open={editOpen} onClose={() => setEditOpen(false)} title="Edit student profile">
+      <BottomSheet open={editOpen} onClose={() => setEditOpen(false)} title="Edit profile">
         <form onSubmit={handleSavePrefs} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <div className="sb-field">
             <label htmlFor="prof-phone">Phone</label>

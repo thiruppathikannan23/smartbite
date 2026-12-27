@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { getStoredToken } from '../utils/api';
+import { apiFetch } from '../utils/api';
 import { useAuth } from './AuthContext';
 
 export interface LiveOutletEvent {
@@ -12,7 +12,7 @@ export interface LiveOutletEvent {
 }
 
 interface StreamContextValue {
-  lastOrderEvent: { type: 'created' | 'status'; order: any; ts: number } | null;
+  lastOrderEvent: { type: 'created' | 'status'; orders: any[]; ts: number } | null;
   outletUpdates: Record<string, LiveOutletEvent>;
   readyToast: { token: string; outletName: string; orderId: string } | null;
   dismissReadyToast: () => void;
@@ -31,48 +31,62 @@ export const StreamProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [outletUpdates, setOutletUpdates] = useState<Record<string, LiveOutletEvent>>({});
   const [readyToast, setReadyToast] = useState<StreamContextValue['readyToast']>(null);
 
+  // Ask the server for changes every few seconds. Works on serverless hosting, where an
+  // open connection to one server would miss orders handled by another.
   useEffect(() => {
-    const token = getStoredToken();
-    const url = token ? `/api/orders/stream?token=${encodeURIComponent(token)}` : '/api/orders/stream';
-    const es = new EventSource(url);
+    setLastOrderEvent(null);
+    setReadyToast(null);
+    if (!user) return;
 
-    es.addEventListener('order:created', (e: MessageEvent) => {
-      try {
-        const order = JSON.parse(e.data);
-        setLastOrderEvent({ type: 'created', order, ts: Date.now() });
-      } catch {
-        // ignore
-      }
-    });
+    const interval = user.role === 'student' ? 10_000 : 5_000;
+    const seen = new Map<string, string>();
+    let since = '';
+    let timer = 0;
+    let stopped = false;
+    let running = false;
 
-    es.addEventListener('order:status', (e: MessageEvent) => {
+    const poll = async () => {
+      if (running || stopped) return;
+      running = true;
+      window.clearTimeout(timer);
       try {
-        const order = JSON.parse(e.data);
-        setLastOrderEvent({ type: 'status', order, ts: Date.now() });
-        if (user && order.userId === user.id && order.status === 'ready') {
-          setReadyToast({ token: order.token, outletName: order.outletName, orderId: order.id });
-          try {
-            navigator.vibrate?.([140, 60, 140]);
-          } catch {
-            // ignore unsupported vibration
-          }
+        const res = await apiFetch<{ now: string; outlets: LiveOutletEvent[]; orders: any[] }>(
+          `/api/orders/updates${since ? `?since=${encodeURIComponent(since)}` : ''}`
+        );
+        if (stopped) return;
+        since = res.now;
+        setOutletUpdates(Object.fromEntries(res.outlets.map((o) => [o.id, o])));
+
+        // Checks overlap slightly so nothing is missed; skip what was already reported
+        const fresh = res.orders.filter((o) => seen.get(o.id) !== o.status);
+        const isNew = fresh.some((o) => !seen.has(o.id) && o.status === 'received');
+        for (const order of fresh) seen.set(order.id, order.status);
+        if (fresh.length > 0) {
+          setLastOrderEvent({ type: isNew ? 'created' : 'status', orders: fresh, ts: Date.now() });
+        }
+        const ready = fresh.find((o) => o.userId === user.id && o.status === 'ready');
+        if (ready) {
+          setReadyToast({ token: ready.token, outletName: ready.outletName, orderId: ready.id });
+          navigator.vibrate?.([140, 60, 140]);
         }
       } catch {
-        // ignore
+        // Offline or a brief server problem: the next check catches up
+      } finally {
+        running = false;
+        if (!stopped) timer = window.setTimeout(poll, document.hidden ? 30_000 : interval);
       }
-    });
+    };
 
-    es.addEventListener('outlet:updated', (e: MessageEvent) => {
-      try {
-        const upd: LiveOutletEvent = JSON.parse(e.data);
-        setOutletUpdates((prev) => ({ ...prev, [upd.id]: upd }));
-      } catch {
-        // ignore
-      }
-    });
+    const onVisible = () => {
+      if (!document.hidden) poll();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    poll();
 
     return () => {
-      es.close();
+      stopped = true;
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [user?.id]);
 

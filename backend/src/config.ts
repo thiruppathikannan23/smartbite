@@ -43,12 +43,27 @@ export const campusConfig: CampusConfig = JSON.parse(
   readFileSync(resolve(ROOT_DIR, 'config/campus.json'), 'utf8')
 );
 
+// Breaks, slots and daily totals use campus time, wherever the server runs
+process.env.TZ = campusConfig.timezone;
+
 export const PORT = Number(process.env.PORT || 4000);
-export const JWT_SECRET = process.env.JWT_SECRET || 'smartbite-campus-dev-secret';
-export const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000';
+
+/** True on the public site. Turns on the rules that keep the demo accounts out of real use. */
+export const IS_HOSTED = Boolean(process.env.VERCEL) || process.env.NODE_ENV === 'production';
+
+// These are in the public repository, so they must never protect the public site
+const PUBLIC_SECRETS = ['smartbite-campus-dev-secret', 'smartbite-campus-dev-secret-change-in-prod'];
+export const DEMO_PASSWORD = 'demo1234';
+
+export const JWT_SECRET = process.env.JWT_SECRET || PUBLIC_SECRETS[0];
+if (IS_HOSTED && (JWT_SECRET.length < 32 || PUBLIC_SECRETS.includes(JWT_SECRET))) {
+  throw new Error('Set JWT_SECRET to a private random value of at least 32 characters.');
+}
+export const AI_SERVICE_URL = process.env.AI_SERVICE_URL || '';
 export const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
-export const DB_PATH = process.env.DB_PATH
-  ? resolve(ROOT_DIR, process.env.DB_PATH)
-  : process.env.VERCEL
-  ? '/tmp/smartbite.db'
-  : resolve(ROOT_DIR, 'backend/data/smartbite.db');
+// Supabase connection string. POSTGRES_URL is the name the Vercel integration uses.
+export const DATABASE_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
+// Optional: Supabase's CA certificate (PEM), to verify the server as well as encrypt
+export const DATABASE_CA_CERT = (process.env.DATABASE_CA_CERT || '').replace(/\\n/g, '\n');
+// Embedded Postgres used only when DATABASE_URL is not set
+export const LOCAL_DB_DIR = process.env.LOCAL_DB_DIR || resolve(ROOT_DIR, 'backend/data/postgres');

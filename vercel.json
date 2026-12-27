@@ -3,6 +3,7 @@
   "installCommand": "npm install && npm --prefix backend install && npm --prefix frontend install",
   "buildCommand": "npm --prefix backend run build && npm --prefix frontend run build",
   "outputDirectory": "frontend/dist",
+  "regions": ["bom1"],
   "functions": {
     "api/index.mjs": {
       "includeFiles": "{config/**,backend/dist/**,backend/src/db/schema.sql}"

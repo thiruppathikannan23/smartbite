@@ -1,22 +1,20 @@
-import { Router } from 'express';
+import { asyncRouter } from '../middleware/asyncRouter.js';
 import { db } from '../db/client.js';
 import { AuthedRequest, requireAuth, requireRole } from '../middleware/auth.js';
-import { computeLiveOutletState } from './outlets.js';
+import { loadLiveOutlets } from './outlets.js';
 import { forecastDemandFallback, predictWaitFallback } from '../ai-fallback/engine.js';
-import { generateDailyToken } from '../services/tokenGenerator.js';
-import { broadcastEvent } from '../services/sse.js';
+import { generateDailyToken, lockOutletTokens } from '../services/tokenGenerator.js';
 
-export const adminRouter = Router();
+export const adminRouter = asyncRouter();
 
 // GET /api/admin/stats
-adminRouter.get('/stats', requireAuth, requireRole('admin'), (_req: AuthedRequest, res) => {
-  const outlets = db.prepare(`SELECT * FROM outlets ORDER BY sort_order ASC`).all() as any[];
-  const liveOutlets = outlets.map((o) => computeLiveOutletState(o));
+adminRouter.get('/stats', requireAuth, requireRole('admin'), async (_req: AuthedRequest, res) => {
+  const liveOutlets = await loadLiveOutlets();
 
   const now = new Date();
   const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
 
-  const todayAgg = db
+  const todayAgg = await db
     .prepare(
       `SELECT COUNT(*) as orders_today,
               COALESCE(SUM(total_amount), 0) as revenue_today,
@@ -25,7 +23,7 @@ adminRouter.get('/stats', requireAuth, requireRole('admin'), (_req: AuthedReques
     )
     .get(startOfDay) as { orders_today: number; revenue_today: number; avg_wait: number };
 
-  const histAgg = db
+  const histAgg = await db
     .prepare(
       `SELECT COUNT(*) as total_orders,
               COALESCE(SUM(total_amount), 0) as total_revenue,
@@ -34,10 +32,10 @@ adminRouter.get('/stats', requireAuth, requireRole('admin'), (_req: AuthedReques
     )
     .get() as { total_orders: number; total_revenue: number; avg_wait: number };
 
-  const onTimeRow = db
+  const onTimeRow = await db
     .prepare(
       `SELECT
-        SUM(CASE WHEN actual_wait_min IS NULL OR actual_wait_min <= predicted_wait_min + 2.5 THEN 1 ELSE 0 END) * 100.0 / MAX(1, COUNT(*)) as rate
+        SUM(CASE WHEN actual_wait_min IS NULL OR actual_wait_min <= predicted_wait_min + 2.5 THEN 1 ELSE 0 END) * 100.0 / GREATEST(1, COUNT(*)) as rate
        FROM orders WHERE status != 'cancelled'`
     )
     .get() as { rate: number };
@@ -45,9 +43,9 @@ adminRouter.get('/stats', requireAuth, requireRole('admin'), (_req: AuthedReques
   const minutesSavedTotal = Math.round((todayAgg.orders_today || 10) * 6.8 + histAgg.total_orders * 6.5);
 
   // Orders by hour (08..17 IST) stacked by outlet code
-  const hourlyRaw = db
+  const hourlyRaw = await db
     .prepare(
-      `SELECT CAST(strftime('%H', placed_at, '+330 minutes') AS INTEGER) as hr,
+      `SELECT EXTRACT(HOUR FROM placed_at::timestamptz AT TIME ZONE 'Asia/Kolkata')::int as hr,
               o.code as code,
               COUNT(*) as cnt
        FROM orders ord
@@ -69,7 +67,7 @@ adminRouter.get('/stats', requireAuth, requireRole('admin'), (_req: AuthedReques
   }
 
   // Outlet share
-  const outletShareRows = db
+  const outletShareRows = await db
     .prepare(
       `SELECT o.name, o.code, COUNT(*) as orders, COALESCE(SUM(ord.total_amount), 0) as revenue
        FROM orders ord JOIN outlets o ON ord.outlet_id = o.id
@@ -79,7 +77,7 @@ adminRouter.get('/stats', requireAuth, requireRole('admin'), (_req: AuthedReques
     .all() as Array<{ name: string; code: string; orders: number; revenue: number }>;
 
   // Revenue trend (last 14 days)
-  const revTrendRows = db
+  const revTrendRows = await db
     .prepare(
       `SELECT substr(placed_at, 1, 10) as day,
               COUNT(*) as orders,
@@ -98,24 +96,24 @@ adminRouter.get('/stats', requireAuth, requireRole('admin'), (_req: AuthedReques
   }));
 
   // Top dishes
-  const topDishes = db
+  const topDishes = await db
     .prepare(
-      `SELECT oi.name, o.code as outletCode, SUM(oi.quantity) as orders, SUM(oi.quantity * oi.unit_price) as revenue
+      `SELECT oi.name, o.code as "outletCode", SUM(oi.quantity) as orders, SUM(oi.quantity * oi.unit_price) as revenue
        FROM order_items oi
        JOIN orders ord ON oi.order_id = ord.id
        JOIN outlets o ON ord.outlet_id = o.id
        WHERE ord.status != 'cancelled'
-       GROUP BY oi.menu_item_id
+       GROUP BY oi.menu_item_id, oi.name, o.code
        ORDER BY orders DESC
        LIMIT 8`
     )
     .all() as any[];
 
   // Peak-time heatmap (day of week 0..6 x hour 8..17 IST)
-  const heatRows = db
+  const heatRows = await db
     .prepare(
-      `SELECT CAST(strftime('%w', placed_at, '+330 minutes') AS INTEGER) as dow,
-              CAST(strftime('%H', placed_at, '+330 minutes') AS INTEGER) as hr,
+      `SELECT EXTRACT(DOW FROM placed_at::timestamptz AT TIME ZONE 'Asia/Kolkata')::int as dow,
+              EXTRACT(HOUR FROM placed_at::timestamptz AT TIME ZONE 'Asia/Kolkata')::int as hr,
               COUNT(*) as cnt
        FROM orders WHERE status != 'cancelled'
        GROUP BY dow, hr`
@@ -133,7 +131,7 @@ adminRouter.get('/stats', requireAuth, requireRole('admin'), (_req: AuthedReques
   });
 
   // Forecast vs actual (next 3h buckets + synthetic actual baseline comparison)
-  const forecast = forecastDemandFallback(undefined, 3);
+  const forecast = await forecastDemandFallback(undefined, 3);
   const forecastVsActual = forecast.buckets.map((b, i) => ({
     label: b.label,
     forecast: b.totalOrders,
@@ -195,7 +193,7 @@ adminRouter.get('/stats', requireAuth, requireRole('admin'), (_req: AuthedReques
 });
 
 // POST /api/admin/simulate-rush — injects realistic live lunch rush orders across outlets
-adminRouter.post('/simulate-rush', requireAuth, requireRole('admin'), (_req: AuthedRequest, res) => {
+adminRouter.post('/simulate-rush', requireAuth, requireRole('admin'), async (_req: AuthedRequest, res) => {
   const now = new Date();
   const plan = [
     { outletId: 'outlet-ccd', code: 'CCD', items: ['ccd-02', 'ccd-03', 'ccd-05', 'ccd-04', 'ccd-01', 'ccd-05'] },
@@ -205,16 +203,17 @@ adminRouter.post('/simulate-rush', requireAuth, requireRole('admin'), (_req: Aut
   ];
 
   const createdIds: string[] = [];
-  const tx = db.transaction(() => {
+  await db.transaction(async () => {
+    await lockOutletTokens(plan.map((g) => g.outletId));
     for (const group of plan) {
-      const outlet = db.prepare(`SELECT * FROM outlets WHERE id = ?`).get(group.outletId) as any;
+      const outlet = await db.prepare(`SELECT * FROM outlets WHERE id = ?`).get(group.outletId) as any;
       for (const itemId of group.items) {
-        const menu = db.prepare(`SELECT * FROM menu_items WHERE id = ?`).get(itemId) as any;
+        const menu = await db.prepare(`SELECT * FROM menu_items WHERE id = ?`).get(itemId) as any;
         if (!menu || !outlet) continue;
-        const pred = predictWaitFallback(outlet.id, menu.prep_weight, now);
-        const token = generateDailyToken(outlet.id, outlet.code);
+        const pred = await predictWaitFallback(outlet.id, menu.prep_weight, now);
+        const token = await generateDailyToken(outlet.id, outlet.code);
         const orderId = `ord-rush-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-        db.prepare(
+        await db.prepare(
           `INSERT INTO orders (
             id, user_id, outlet_id, token, status, payment_method, total_amount,
             pickup_at, is_scheduled, placed_at, predicted_wait_min,
@@ -235,7 +234,7 @@ adminRouter.post('/simulate-rush', requireAuth, requireRole('admin'), (_req: Aut
           outlet.active_staff,
           outlet.rush_mode
         );
-        db.prepare(
+        await db.prepare(
           `INSERT INTO order_items (id, order_id, menu_item_id, name, quantity, unit_price, customisation_json)
            VALUES (?, ?, ?, ?, 1, ?, '{}')`
         ).run(`oi-${orderId}`, orderId, menu.id, menu.name, menu.price);
@@ -243,14 +242,36 @@ adminRouter.post('/simulate-rush', requireAuth, requireRole('admin'), (_req: Aut
       }
     }
   });
-  tx();
-
-  // Broadcast live updates over SSE
-  const outlets = db.prepare(`SELECT * FROM outlets`).all() as any[];
-  for (const o of outlets) {
-    broadcastEvent('outlet:updated', computeLiveOutletState(o));
-  }
-  broadcastEvent('order:created', { simulatedRush: true, count: createdIds.length });
 
   res.json({ injected: createdIds.length, message: `Injected ${createdIds.length} lunch-rush orders live.` });
+});
+
+// GET /api/admin/outlet-requests — outlet accounts waiting for approval
+adminRouter.get('/outlet-requests', requireAuth, requireRole('admin'), async (_req, res) => {
+  const requests = await db
+    .prepare(
+      `SELECT u.id, u.name, u.email, u.created_at as "createdAt", o.name as "outletName"
+       FROM users u JOIN outlets o ON o.id = u.outlet_id
+       WHERE u.role = 'staff' AND u.status = 'pending'
+       ORDER BY u.created_at ASC`
+    )
+    .all();
+  res.json({ requests });
+});
+
+// PATCH /api/admin/outlet-requests/:id — approve or reject a waiting account
+adminRouter.patch('/outlet-requests/:id', requireAuth, requireRole('admin'), async (req, res) => {
+  const { decision } = (req.body || {}) as { decision?: string };
+  if (decision !== 'approve' && decision !== 'reject') {
+    res.status(400).json({ error: 'Choose approve or reject' });
+    return;
+  }
+  const { changes } = await db
+    .prepare(`UPDATE users SET status = ? WHERE id = ? AND role = 'staff' AND status = 'pending'`)
+    .run(decision === 'approve' ? 'active' : 'rejected', req.params.id);
+  if (changes === 0) {
+    res.status(404).json({ error: 'This request was already handled' });
+    return;
+  }
+  res.json({ ok: true });
 });

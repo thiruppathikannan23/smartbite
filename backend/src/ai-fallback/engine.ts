@@ -39,8 +39,54 @@ function getBreakContext(date: Date) {
 /**
  * TypeScript fallback / mirror of the Python GradientBoostingRegressor wait-time predictor.
  */
-export function predictWaitFallback(outletId: string, orderPrepWeight = 1.1, atDate = new Date()): WaitPrediction {
-  const outlet = db.prepare(`SELECT * FROM outlets WHERE id = ?`).get(outletId) as any;
+export interface WaitContext {
+  outlet: any;
+  queueLength: number;
+  prepWeight: number;
+  scheduledCount: number;
+}
+
+export async function loadWaitContext(outletId: string, atDate = new Date()): Promise<WaitContext> {
+  const row = await db
+    .prepare(
+      `SELECT o.*, q.qlen, q.pweight, q.scount
+       FROM outlets o
+       CROSS JOIN LATERAL (
+         SELECT COUNT(*) as qlen,
+                COALESCE(SUM(order_prep_weight), 0) as pweight,
+                COUNT(*) FILTER (WHERE is_scheduled = 1 AND pickup_at BETWEEN ? AND ?) as scount
+         FROM orders WHERE outlet_id = o.id AND status IN ('received', 'preparing')
+       ) q
+       WHERE o.id = ?`
+    )
+    .get(
+      new Date(atDate.getTime() - 10 * 60_000).toISOString(),
+      new Date(atDate.getTime() + 15 * 60_000).toISOString(),
+      outletId
+    );
+  return {
+    outlet: row ?? null,
+    queueLength: row?.qlen ?? 0,
+    prepWeight: row?.pweight ?? 0,
+    scheduledCount: row?.scount ?? 0,
+  };
+}
+
+export async function predictWaitFallback(
+  outletId: string,
+  orderPrepWeight = 1.1,
+  atDate = new Date()
+): Promise<WaitPrediction> {
+  return predictWaitFrom(await loadWaitContext(outletId, atDate), outletId, orderPrepWeight, atDate);
+}
+
+export function predictWaitFrom(
+  ctx: WaitContext,
+  outletId: string,
+  orderPrepWeight = 1.1,
+  atDate = new Date()
+): WaitPrediction {
+  const { outlet } = ctx;
   if (!outlet) {
     return {
       outletId,
@@ -54,27 +100,8 @@ export function predictWaitFallback(outletId: string, orderPrepWeight = 1.1, atD
     };
   }
 
-  const active = db
-    .prepare(
-      `SELECT COUNT(*) as qlen, COALESCE(SUM(order_prep_weight), 0) as pweight
-       FROM orders WHERE outlet_id = ? AND status IN ('received', 'preparing')`
-    )
-    .get(outletId) as { qlen: number; pweight: number };
-
-  const scheduledWindow = db
-    .prepare(
-      `SELECT COUNT(*) as scount FROM orders
-       WHERE outlet_id = ? AND is_scheduled = 1 AND status IN ('received', 'preparing')
-       AND pickup_at BETWEEN ? AND ?`
-    )
-    .get(
-      outletId,
-      new Date(atDate.getTime() - 10 * 60_000).toISOString(),
-      new Date(atDate.getTime() + 15 * 60_000).toISOString()
-    ) as { scount: number };
-
-  const queueLength = active?.qlen ?? 0;
-  const prepWeightAhead = Number((active?.pweight ?? 0).toFixed(2));
+  const queueLength = ctx.queueLength;
+  const prepWeightAhead = Number(ctx.prepWeight.toFixed(2));
   const staff = Math.max(1, outlet.active_staff || 3);
   const rushMode = Boolean(outlet.rush_mode);
   const brk = getBreakContext(atDate);
@@ -84,7 +111,7 @@ export function predictWaitFallback(outletId: string, orderPrepWeight = 1.1, atD
     (prepWeightAhead * 1.85) / (staff * 0.75) +
     orderPrepWeight * 2.4 +
     queueLength * 0.48 +
-    (scheduledWindow?.scount ?? 0) * 0.35 +
+    ctx.scheduledCount * 0.35 +
     (brk.inBreak ? 1.8 : 0) +
     (rushMode ? 2.8 : 0);
 
@@ -116,31 +143,31 @@ export function predictWaitFallback(outletId: string, orderPrepWeight = 1.1, atD
 /**
  * TypeScript fallback / mirror of Holt-Winters + seasonal-naive demand forecaster in 15-min buckets.
  */
-export function forecastDemandFallback(outletId?: string, horizonHours = 3) {
+export async function forecastDemandFallback(outletId?: string, horizonHours = 3) {
   const outlets = outletId
-    ? (db.prepare(`SELECT * FROM outlets WHERE id = ?`).all(outletId) as any[])
-    : (db.prepare(`SELECT * FROM outlets ORDER BY sort_order ASC`).all() as any[]);
+    ? (await db.prepare(`SELECT * FROM outlets WHERE id = ?`).all(outletId) as any[])
+    : (await db.prepare(`SELECT * FROM outlets ORDER BY sort_order ASC`).all() as any[]);
 
   const now = new Date();
   const buckets: any[] = [];
   const steps = Math.max(4, Math.min(16, Math.round((horizonHours * 60) / 15)));
 
   // Historical average by 15-min slot of day across last 60 days
-  const histRows = db
+  const histRows = await db
     .prepare(
       `SELECT outlet_id,
-              strftime('%H', placed_at, '+330 minutes') as hh,
-              CAST(strftime('%M', placed_at, '+330 minutes') AS INTEGER) / 15 as qtr,
+              EXTRACT(HOUR FROM placed_at::timestamptz AT TIME ZONE 'Asia/Kolkata')::int as hh,
+              EXTRACT(MINUTE FROM placed_at::timestamptz AT TIME ZONE 'Asia/Kolkata')::int / 15 as qtr,
               COUNT(*) * 1.0 / 60.0 as avg_orders
        FROM orders
        WHERE is_synthetic = 1
        GROUP BY outlet_id, hh, qtr`
     )
-    .all() as Array<{ outlet_id: string; hh: string; qtr: number; avg_orders: number }>;
+    .all() as Array<{ outlet_id: string; hh: number; qtr: number; avg_orders: number }>;
 
   const histMap = new Map<string, number>();
   for (const r of histRows) {
-    histMap.set(`${r.outlet_id}:${Number(r.hh)}:${r.qtr}`, r.avg_orders);
+    histMap.set(`${r.outlet_id}:${r.hh}:${r.qtr}`, r.avg_orders);
   }
 
   for (let s = 0; s < steps; s++) {
@@ -179,15 +206,15 @@ export function forecastDemandFallback(outletId?: string, horizonHours = 3) {
  * 5-minute pickup slot optimizer comparing scheduled + predicted load against slot_capacity.
  * Supports filtering to a specific campus timing window (morning, morning_break, lunch, afternoon_break, evening).
  */
-export function optimizeSlotsFallback(outletId: string, timingId?: string): {
+export async function optimizeSlotsFallback(outletId: string, timingId?: string): Promise<{
   slots: SlotSuggestion[];
   bestSlot: SlotSuggestion | null;
   immediateWaitMin: number;
   timing: typeof campusConfig.timings[number] | null;
-} {
-  const outlet = db.prepare(`SELECT * FROM outlets WHERE id = ?`).get(outletId) as any;
+}> {
+  const outlet = await db.prepare(`SELECT * FROM outlets WHERE id = ?`).get(outletId) as any;
   const capacity = outlet?.slot_capacity ?? 14;
-  const immediate = predictWaitFallback(outletId, 1.1);
+  const immediate = await predictWaitFallback(outletId, 1.1);
   const now = new Date();
 
   const chosenTiming = timingId
@@ -228,23 +255,32 @@ export function optimizeSlotsFallback(outletId: string, timingId?: string): {
     }
   }
 
+  const halfStep = 2.5 * 60_000;
+  const pickups = slotDates.length
+    ? ((await db
+        .prepare(
+          `SELECT pickup_at FROM orders
+           WHERE outlet_id = ? AND status IN ('received', 'preparing')
+           AND pickup_at BETWEEN ? AND ?`
+        )
+        .all(
+          outletId,
+          new Date(slotDates[0].date.getTime() - halfStep).toISOString(),
+          new Date(slotDates[slotDates.length - 1].date.getTime() + halfStep).toISOString()
+        )) as Array<{ pickup_at: string }>)
+    : [];
+
   const slots: SlotSuggestion[] = [];
   for (const { date: slotDate, dayLabel } of slotDates) {
     const slotIso = slotDate.toISOString();
     const windowStart = new Date(slotDate.getTime() - 2.5 * 60_000).toISOString();
     const windowEnd = new Date(slotDate.getTime() + 2.5 * 60_000).toISOString();
 
-    const booked = db
-      .prepare(
-        `SELECT COUNT(*) as c FROM orders
-         WHERE outlet_id = ? AND status IN ('received', 'preparing')
-         AND pickup_at BETWEEN ? AND ?`
-      )
-      .get(outletId, windowStart, windowEnd) as { c: number };
+    const booked = pickups.filter((p) => p.pickup_at >= windowStart && p.pickup_at <= windowEnd).length;
 
     const brk = getBreakContext(slotDate);
     const baselineNoise = brk.inBreak ? Math.round(capacity * 0.52) : Math.round(capacity * 0.2);
-    const predictedLoad = Math.min(capacity, (booked?.c ?? 0) + baselineNoise + (outlet?.rush_mode ? 3 : 0));
+    const predictedLoad = Math.min(capacity, booked + baselineNoise + (outlet?.rush_mode ? 3 : 0));
     const ratio = predictedLoad / Math.max(1, capacity);
 
     let status: SlotSuggestion['status'] = 'Quiet';
@@ -259,7 +295,7 @@ export function optimizeSlotsFallback(outletId: string, timingId?: string): {
       timeIso: slotIso,
       label: slotDate.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false }),
       dayLabel,
-      bookedCount: booked?.c ?? 0,
+      bookedCount: booked,
       predictedLoad,
       capacity,
       status,
@@ -282,7 +318,7 @@ export function optimizeSlotsFallback(outletId: string, timingId?: string): {
 /**
  * Transparent multi-factor dish recommender with explanation chips.
  */
-export function recommendDishesFallback(params: {
+export async function recommendDishesFallback(params: {
   userId?: string;
   vegOnly?: boolean;
   maxPrice?: number;
@@ -293,21 +329,23 @@ export function recommendDishesFallback(params: {
   limit?: number;
 }) {
   const user = params.userId
-    ? (db.prepare(`SELECT * FROM users WHERE id = ?`).get(params.userId) as any)
+    ? (await db.prepare(`SELECT * FROM users WHERE id = ?`).get(params.userId) as any)
     : null;
   const prefs = user ? JSON.parse(user.prefs_json || '{}') : {};
 
   const budget = params.maxPrice ?? prefs.dailyBudget ?? 200;
   const wantVeg = params.vegOnly ?? (prefs.diet === 'veg');
 
-  const outlets = db.prepare(`SELECT * FROM outlets`).all() as any[];
+  const outlets = await db.prepare(`SELECT * FROM outlets`).all() as any[];
   const waitByOutlet = new Map<string, WaitPrediction>();
-  for (const o of outlets) {
-    waitByOutlet.set(o.id, predictWaitFallback(o.id, 1.0));
-  }
+  await Promise.all(
+    outlets.map(async (o) => {
+      waitByOutlet.set(o.id, await predictWaitFallback(o.id, 1.0));
+    })
+  );
 
   // Popularity counts from orders
-  const popRows = db
+  const popRows = await db
     .prepare(
       `SELECT menu_item_id, COUNT(*) as cnt FROM order_items GROUP BY menu_item_id`
     )
@@ -322,7 +360,7 @@ export function recommendDishesFallback(params: {
   // User affinity
   const userItemCounts = new Map<string, number>();
   if (params.userId) {
-    const uRows = db
+    const uRows = await db
       .prepare(
         `SELECT oi.menu_item_id, SUM(oi.quantity) as c
          FROM order_items oi JOIN orders ord ON oi.order_id = ord.id
@@ -332,7 +370,7 @@ export function recommendDishesFallback(params: {
     for (const r of uRows) userItemCounts.set(r.menu_item_id, r.c);
   }
 
-  const items = db.prepare(`SELECT * FROM menu_items WHERE available = 1`).all() as any[];
+  const items = await db.prepare(`SELECT * FROM menu_items WHERE available = 1`).all() as any[];
   const outletMap = new Map(outlets.map((o) => [o.id, o]));
   const qLower = (params.query || '').toLowerCase();
   const hour = new Date().getHours();
@@ -467,7 +505,7 @@ export async function runAssistantFallback(prompt: string, userId?: string) {
         const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
         if (text) {
           const parsed = JSON.parse(text);
-          const outlets = db.prepare(`SELECT id, name FROM outlets`).all() as any[];
+          const outlets = await db.prepare(`SELECT id, name FROM outlets`).all() as any[];
           const matchedOutlet = parsed.outletName
             ? outlets.find((o) => o.name.toLowerCase().includes(String(parsed.outletName).toLowerCase()))
             : undefined;
@@ -507,7 +545,7 @@ export async function runAssistantFallback(prompt: string, userId?: string) {
     };
   }
 
-  let dishes = recommendDishesFallback({
+  let dishes = await recommendDishesFallback({
     userId,
     ...constraints,
     query: prompt,
@@ -516,7 +554,7 @@ export async function runAssistantFallback(prompt: string, userId?: string) {
 
   // Relax strict filters if 0 dishes matched
   if (dishes.length === 0) {
-    dishes = recommendDishesFallback({
+    dishes = await recommendDishesFallback({
       userId,
       vegOnly: constraints.vegOnly,
       maxPrice: constraints.maxPrice,
