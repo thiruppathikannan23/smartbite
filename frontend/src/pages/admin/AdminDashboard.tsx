@@ -256,7 +256,7 @@ export const AdminDashboard: React.FC = () => {
             </h3>
             <ResponsiveContainer width="100%" height={240}>
               <BarChart data={stats.ordersByHour}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(18,55,42,0.1)" />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(18, 55, 42,0.1)" />
                 <XAxis dataKey="hour" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 11 }} />
                 <Tooltip />
@@ -275,11 +275,11 @@ export const AdminDashboard: React.FC = () => {
             </h3>
             <ResponsiveContainer width="100%" height={240}>
               <AreaChart data={stats.revenueTrend}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(18,55,42,0.1)" />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(18, 55, 42,0.1)" />
                 <XAxis dataKey="day" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 11 }} />
                 <Tooltip />
-                <Area type="monotone" dataKey="revenue" stroke="#12372A" fill="rgba(18,55,42,0.18)" />
+                <Area type="monotone" dataKey="revenue" stroke="#12372A" fill="rgba(18, 55, 42,0.18)" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -290,7 +290,7 @@ export const AdminDashboard: React.FC = () => {
             </h3>
             <ResponsiveContainer width="100%" height={240}>
               <LineChart data={stats.forecastVsActual}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(18,55,42,0.1)" />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(18, 55, 42,0.1)" />
                 <XAxis dataKey="label" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 11 }} />
                 <Tooltip />
@@ -307,7 +307,7 @@ export const AdminDashboard: React.FC = () => {
             </h3>
             <ResponsiveContainer width="100%" height={240}>
               <BarChart data={stats.topDishes.slice(0, 6)} layout="vertical">
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(18,55,42,0.1)" />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(18, 55, 42,0.1)" />
                 <XAxis type="number" tick={{ fontSize: 11 }} />
                 <YAxis type="category" dataKey="name" width={130} tick={{ fontSize: 11 }} />
                 <Tooltip />

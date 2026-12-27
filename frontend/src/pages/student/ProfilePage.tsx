@@ -59,7 +59,7 @@ export const ProfilePage: React.FC = () => {
 
   const queueItems: QueueItem[] = useMemo(() => {
     if (!manifest || usuals.length === 0) return [];
-    return usuals.map((u) => {
+    return usuals.slice(0, 4).map((u) => {
       const box = manifest.packshots[u.packshotKey] || {
         name: u.name,
         sheet: '/assets/packshots-sf.png',
@@ -76,7 +76,6 @@ export const ProfilePage: React.FC = () => {
         sheetUrl: box.sheet || '/assets/packshots-sf.png',
         crop: { x: box.x, y: box.y, w: box.w, h: box.h },
         cutoutWhiteBg: true,
-        bgThreshold: 222,
       };
     });
   }, [manifest, usuals]);

@@ -32,7 +32,7 @@ const ReadyBannerToast: React.FC = () => {
         color: '#fff',
         padding: '12px 18px',
         borderRadius: '999px',
-        boxShadow: '0 10px 30px rgba(18,55,42,0.28)',
+        boxShadow: '0 10px 30px rgba(18, 55, 42,0.28)',
         display: 'flex',
         alignItems: 'center',
         gap: '12px',

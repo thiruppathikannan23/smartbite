@@ -1,14 +1,23 @@
 :root {
-  /* Core TARROW-inspired SmartBite palette */
-  --cream: #F6F1E7;
-  --panel: #FBF8F1;
+  /* SmartBite palette: beige, orange, forest green */
+  --paper: #F6F1E7;
+  --sheet: #FBF8F1;
+  --ink: #12372A;
+  --muted: rgba(18, 55, 42, 0.74);
+  --accent: #E07A2F;
+  --accent-text: #9E4709;
+  --rule: rgba(18, 55, 42, 0.8);
+
+  /* Names used across the app, mapped onto the palette above */
+  --cream: var(--paper);
+  --panel: var(--sheet);
   --pack: #E7E0CF;
   --pack-stage: #D9D3C4;
-  --forest: #12372A;
+  --forest: var(--ink);
   --forest-soft: rgba(18, 55, 42, 0.84);
-  --forest-muted: rgba(18, 55, 42, 0.72);
-  --forest-hairline: rgba(18, 55, 42, 0.16);
-  --orange: #E07A2F;
+  --forest-muted: var(--muted);
+  --forest-hairline: rgba(18, 55, 42, 0.22);
+  --orange: var(--accent);
   --pill: #0E2A20;
   --button: #EFE9DA;
 
@@ -19,12 +28,14 @@
   --status-collected: #8A948E;
 
   /* Typography */
-  --font-serif: 'Instrument Serif', Georgia, serif;
-  --font-sans: 'Manrope', system-ui, -apple-system, sans-serif;
+  --font-serif: 'Newsreader', Georgia, serif;
+  --font-logo: 'Bodoni Moda', Georgia, serif;
+  --logo-copper: #C05A18;
+  --font-sans: 'Inter Tight', system-ui, sans-serif;
 
   /* Dynamic layout unit u (JS updates --u on resize; CSS provides crisp fallback) */
   --u: min(calc(100vw / 1440), calc(100dvh / 900));
-  --radius: max(10px, calc(14 * var(--u)));
+  --radius: 0px;
   --radius-pill: 999px;
 }
 
@@ -186,4 +197,25 @@ html.sb-motion-settled .clip-line > span {
 
 .sb-btn-ghost:hover {
   background: var(--pack);
+}
+
+/* Boxed catalogue labels on every page */
+.sb-icon-pill,
+.sb-bag-pill,
+.sb-filter-chip,
+.sb-cat-pill,
+.sb-ready-chip,
+.sb-rush-toggle,
+.sb-plus-btn,
+.sb-sheet-close {
+  border-radius: 0 !important;
+}
+
+.sb-sheet {
+  border-radius: 0 !important;
+}
+
+.sb-filter-chip,
+.sb-icon-pill {
+  border-color: var(--rule) !important;
 }

@@ -158,32 +158,77 @@ function loadSheetWithRetry(url: string): Promise<HTMLImageElement> {
 }
 
 /**
- * Flood-fill edge-connected background removal so white studio paper becomes clean alpha
- * while white porcelain plates, milk, or rice inside the tray remain completely intact.
+ * Adaptive edge-connected background removal:
+ * Samples the actual perimeter color of each crop (whether #FFFFFF logos or #D9D3C4 food sheets)
+ * and flood-fills inward from the edges so the studio background becomes clean alpha
+ * while white porcelain plates, bowls, rice, curd, or food interiors remain completely intact.
  */
-function floodFillEdgeCutout(ctx: CanvasRenderingContext2D, w: number, h: number, threshold = 242): void {
+function floodFillEdgeCutout(ctx: CanvasRenderingContext2D, w: number, h: number, _threshold = 242): void {
   const imgData = ctx.getImageData(0, 0, w, h);
   const data = imgData.data;
+
+  // Sample perimeter points (2px inset) to compute median background RGB
+  const sampleRs: number[] = [];
+  const sampleGs: number[] = [];
+  const sampleBs: number[] = [];
+  const inset = Math.min(3, Math.floor(Math.min(w, h) / 10));
+  const stepX = Math.max(1, Math.floor(w / 10));
+  const stepY = Math.max(1, Math.floor(h / 10));
+
+  for (let x = inset; x < w - inset; x += stepX) {
+    const pTop = (inset * w + x) * 4;
+    const pBot = ((h - 1 - inset) * w + x) * 4;
+    sampleRs.push(data[pTop], data[pBot]);
+    sampleGs.push(data[pTop + 1], data[pBot + 1]);
+    sampleBs.push(data[pTop + 2], data[pBot + 2]);
+  }
+  for (let y = inset; y < h - inset; y += stepY) {
+    const pLeft = (y * w + inset) * 4;
+    const pRight = (y * w + (w - 1 - inset)) * 4;
+    sampleRs.push(data[pLeft], data[pRight]);
+    sampleGs.push(data[pLeft + 1], data[pRight + 1]);
+    sampleBs.push(data[pLeft + 2], data[pRight + 2]);
+  }
+
+  sampleRs.sort((a, b) => a - b);
+  sampleGs.sort((a, b) => a - b);
+  sampleBs.sort((a, b) => a - b);
+  const mid = Math.floor(sampleRs.length / 2);
+  const bgR = sampleRs[mid] ?? 230;
+  const bgG = sampleGs[mid] ?? 225;
+  const bgB = sampleBs[mid] ?? 215;
+
   const visited = new Uint8Array(w * h);
+  const distArr = new Float32Array(w * h);
   const queue = new Int32Array(w * h);
   let head = 0;
   let tail = 0;
 
-  const isBg = (idx: number) => {
+  const colorDist = (p: number) => {
+    const dr = data[p] - bgR;
+    const dg = data[p + 1] - bgG;
+    const db = data[p + 2] - bgB;
+    return Math.sqrt(dr * dr + dg * dg + db * db);
+  };
+
+  const isBgPixel = (idx: number) => {
     const p = idx * 4;
+    const d = colorDist(p);
+    distArr[idx] = d;
+    if (d <= 28) return true;
+    // Allow subtle neutral studio shadow gradient near the background tone
     const r = data[p];
     const g = data[p + 1];
     const b = data[p + 2];
-    const maxC = Math.max(r, g, b);
-    const minC = Math.min(r, g, b);
-    // Bright neutral background with low saturation
-    return minC >= threshold - 18 && maxC - minC <= 26;
+    const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+    const bgChroma = Math.max(bgR, bgG, bgB) - Math.min(bgR, bgG, bgB);
+    return d <= 46 && Math.abs(chroma - bgChroma) <= 14 && r <= bgR + 10;
   };
 
   const pushIfBg = (x: number, y: number) => {
     const idx = y * w + x;
     if (visited[idx]) return;
-    if (isBg(idx)) {
+    if (isBgPixel(idx)) {
       visited[idx] = 1;
       queue[tail++] = idx;
     }
@@ -200,7 +245,15 @@ function floodFillEdgeCutout(ctx: CanvasRenderingContext2D, w: number, h: number
 
   while (head < tail) {
     const idx = queue[head++];
-    data[idx * 4 + 3] = 0;
+    const p = idx * 4;
+    const d = distArr[idx];
+    if (d <= 24) {
+      data[p + 3] = 0;
+    } else {
+      // Smooth feather across studio shadow transition (24 -> 46)
+      const t = Math.min(1, Math.max(0, (d - 24) / 22));
+      data[p + 3] = Math.round(data[p + 3] * t * 0.45);
+    }
     const x = idx % w;
     const y = (idx - x) / w;
     if (x > 0) pushIfBg(x - 1, y);
@@ -209,21 +262,15 @@ function floodFillEdgeCutout(ctx: CanvasRenderingContext2D, w: number, h: number
     if (y < h - 1) pushIfBg(x, y + 1);
   }
 
-  // Soft 1px alpha feather on pixels adjacent to erased background
+  // Soft 1px anti-alias feather on pixels bordering erased background
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
       const idx = y * w + x;
       if (!visited[idx]) {
-        if (
-          visited[idx - 1] ||
-          visited[idx + 1] ||
-          visited[idx - w] ||
-          visited[idx + w]
-        ) {
+        if (visited[idx - 1] || visited[idx + 1] || visited[idx - w] || visited[idx + w]) {
           const p = idx * 4;
-          const lum = (data[p] + data[p + 1] + data[p + 2]) / 3;
-          if (lum > threshold - 40) {
-            data[p + 3] = Math.round(data[p + 3] * 0.45);
+          if (colorDist(p) <= 68) {
+            data[p + 3] = Math.round(data[p + 3] * 0.55);
           }
         }
       }
@@ -483,13 +530,16 @@ export const Queue: React.FC<QueueProps> = ({
           titleBottom = Math.max(40, hRect.bottom - rect.top);
         }
 
+        const slotTable = getSlotTable(n);
         const maxAspect = Math.max(
           0.65,
           ...items.map((it) => it.crop.w / Math.max(1, it.crop.h))
         );
-        // Combined half-width factor for slot 0 (1.0) and slot 1 (0.45) is 0.725; leave >= 4.5% stage gap
-        const spacingCapWide = (0.275 * W) / (0.725 * maxAspect);
-        const spacingCapStacked = (0.27 * W) / (0.725 * maxAspect);
+        const dxWide = n > 1 ? Math.max(0.12, slotTable[0].xWide - slotTable[1].xWide) : 0.3;
+        const dxStacked = n > 1 ? Math.max(0.12, slotTable[0].xStacked - slotTable[1].xStacked) : 0.3;
+        const halfFactor = n > 1 ? 0.5 * (slotTable[0].scale + slotTable[1].scale) : 0.5;
+        const spacingCapWide = ((dxWide - 0.045) * W) / (halfFactor * maxAspect);
+        const spacingCapStacked = ((dxStacked - 0.045) * W) / (halfFactor * maxAspect);
 
         const S = isStacked
           ? Math.max(80, Math.min((floorY - titleBottom - 28) / 1.015, W * 0.58, spacingCapStacked))

@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { Logo } from '../../components/Logo';
+import { useSearchParams } from 'react-router-dom';
+import { HeaderMenu } from '../../components/HeaderMenu';
+import { OutletCards } from '../../components/OutletCards';
 import { MenuItemDTO, MenuPanel } from '../../components/MenuPanel';
-import { Queue, QueueItem } from '../../components/Queue';
 import { AssistantFab } from '../../components/sheets/AssistantFab';
 import { CartSheet } from '../../components/sheets/CartSheet';
 import { CustomiseSheet } from '../../components/sheets/CustomiseSheet';
@@ -13,7 +13,6 @@ import { useStream } from '../../context/StreamContext';
 import { apiFetch } from '../../utils/api';
 import { useAssetManifest } from '../../utils/assets';
 import { useLayoutMetrics } from '../../utils/layout';
-import '../../styles/twoPane.css';
 
 export interface OutletDTO {
   id: string;
@@ -48,10 +47,6 @@ export const HomePage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [outlets, setOutlets] = useState<OutletDTO[]>([]);
-  const [activeIdx, setActiveIdx] = useState(0);
-  const [hoveringPanel, setHoveringPanel] = useState(false);
-  const [lastPanelTouchAt, setLastPanelTouchAt] = useState(0);
-
   const [customisingDish, setCustomisingDish] = useState<{
     dish: MenuItemDTO;
     outlet: { id: string; name: string; code: string };
@@ -93,31 +88,6 @@ export const HomePage: React.FC = () => {
     [outlets, outletUpdates]
   );
 
-  const currentOutlet = liveOutlets[activeIdx] || liveOutlets[0];
-
-  const fastestOutlet = useMemo(() => {
-    if (liveOutlets.length === 0) return null;
-    return [...liveOutlets].sort((a, b) => a.predictedWaitMin - b.predictedWaitMin)[0];
-  }, [liveOutlets]);
-
-  const queueItems: QueueItem[] = useMemo(() => {
-    if (!manifest || liveOutlets.length === 0) return [];
-    return liveOutlets.map((o) => {
-      const box = manifest.heroes[o.id] || { name: o.name, x: 0, y: 0, w: 512, h: 512, erasePatches: [] };
-      return {
-        id: o.id,
-        name: o.name,
-        pillText: `${o.name} · ~${o.predictedWaitMin} min · ${o.crowdLevel}`,
-        announcement: `${o.name}, ${o.menu.length} items`,
-        sheetUrl: box.sheet || manifest.heroSheet,
-        crop: { x: box.x, y: box.y, w: box.w, h: box.h },
-        erasePatches: box.erasePatches,
-        cutoutWhiteBg: true,
-        bgThreshold: 242,
-      };
-    });
-  }, [manifest, liveOutlets]);
-
   const showToast = (msg: string) => {
     setToastMsg(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -126,13 +96,8 @@ export const HomePage: React.FC = () => {
 
   const handleDishPlus = (
     dish: MenuItemDTO,
-    outletMeta?: { id: string; name: string; code: string }
+    targetOutlet: { id: string; name: string; code: string }
   ) => {
-    const targetOutlet = outletMeta || {
-      id: currentOutlet.id,
-      name: currentOutlet.name,
-      code: currentOutlet.code,
-    };
     if (hasOptions(dish)) {
       setCustomisingDish({ dish, outlet: targetOutlet });
     } else {
@@ -149,149 +114,75 @@ export const HomePage: React.FC = () => {
     );
   }
 
+  const searchButton = (
+    <button type="button" className="ks-box" onClick={() => setSearchOpen(true)} aria-label="Search menus">
+      Search
+    </button>
+  );
+  const bagButton = (
+    <button
+      type="button"
+      className="ks-box ks-box-fill"
+      onClick={() => setCartOpen(true)}
+      aria-label={`Shopping bag with ${totalCount} items`}
+    >
+      Bag {totalCount}
+    </button>
+  );
+
   return (
-    <main className="sb-two-pane" data-mode={layout.mode}>
-      <div className="sb-pane-panel">
-        {currentOutlet && (
+    <>
+      <OutletCards
+        outlets={liveOutlets}
+        reducedMotion={layout.reducedMotion}
+        tools={
+          <>
+            {searchButton}
+            {bagButton}
+            <HeaderMenu userName={user?.name?.split(' ')[0]} onSignOut={logout} />
+          </>
+        }
+        detailTools={
+          <>
+            {searchButton}
+            {bagButton}
+          </>
+        }
+        renderMenu={(outlet) => (
           <MenuPanel
-            outletId={currentOutlet.id}
-            outletName={currentOutlet.name}
-            predictedWaitMin={currentOutlet.predictedWaitMin}
-            items={currentOutlet.menu}
+            outletId={outlet.id}
+            outletName={outlet.name}
+            predictedWaitMin={outlet.predictedWaitMin}
+            items={outlet.menu}
             manifest={manifest}
-            layoutMode={layout.mode}
-            onAddDish={(dish) => handleDishPlus(dish)}
-            onPanelTouch={() => setLastPanelTouchAt(performance.now())}
-            onPanelHover={setHoveringPanel}
+            layoutMode="stacked"
+            onAddDish={(dish) =>
+              handleDishPlus(dish, { id: outlet.id, name: outlet.name, code: outlet.code })
+            }
           />
         )}
-      </div>
+      />
 
-      <div className="sb-pane-stage">
-        <Queue
-          items={queueItems}
-          activeIndex={activeIdx}
-          onSelectIndex={(idx) => setActiveIdx(idx)}
-          layoutMode={layout.mode}
-          reducedMotion={layout.reducedMotion}
-          autoplay={true}
-          pauseAutoplay={hoveringPanel || cartOpen || searchOpen || Boolean(customisingDish)}
-          lastPanelTouchAt={lastPanelTouchAt}
-          studioPlateUrl={manifest?.studioPlate}
-          headerSlot={
-            <>
-              <Logo size={24} />
-              <div className="sb-stage-tools">
-                <button
-                  type="button"
-                  className="sb-tool-icon"
-                  onClick={() => setSearchOpen(true)}
-                  aria-label="Search menus"
-                  title="Search menus"
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <circle cx="11" cy="11" r="7" />
-                    <path d="m20 20-3.5-3.5" />
-                  </svg>
-                </button>
-                <Link to="/orders" className="sb-tool-link">
-                  Orders
-                </Link>
-                <Link to="/profile" className="sb-icon-pill" aria-label="Student profile">
-                  <span className="sb-avatar-dot">
-                    {(user?.name || 'AK')
-                      .split(' ')
-                      .map((p) => p[0])
-                      .join('')
-                      .slice(0, 2)
-                      .toUpperCase()}
-                  </span>
-                  <span>{user?.name?.split(' ')[0] || 'Profile'}</span>
-                </Link>
-                <button
-                  type="button"
-                  className="sb-bag-pill"
-                  onClick={() => setCartOpen(true)}
-                  aria-label={`Shopping bag with ${totalCount} items`}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M6 8h12l-1 12H7L6 8Z" />
-                    <path d="M9 8V6a3 3 0 0 1 6 0v2" />
-                  </svg>
-                  <span>Bag</span>
-                  <span className="sb-bag-count">{totalCount}</span>
-                </button>
-                <button
-                  type="button"
-                  className="sb-tool-icon"
-                  onClick={logout}
-                  aria-label="Sign out"
-                  title="Sign out"
-                >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                    <polyline points="16 17 21 12 16 7" />
-                    <line x1="21" y1="12" x2="9" y2="12" />
-                  </svg>
-                </button>
-              </div>
-            </>
-          }
-          headlineSlot={
-            <>
-              <h1 className="sb-queue-headline">
-                <span className="clip-line">
-                  <span>{currentOutlet?.name},</span>
-                </span>
-                <span className="clip-line delay-1">
-                  <span>
-                    <em>~{currentOutlet?.predictedWaitMin} min wait.</em>
-                  </span>
-                </span>
-              </h1>
-              <p className="sb-queue-subtitle">{currentOutlet?.tagline}</p>
-            </>
-          }
-          bannerSlot={
-            fastestOutlet && (
-              <button
-                type="button"
-                className="sb-beat-queue-banner"
-                onClick={() => {
-                  const idx = liveOutlets.findIndex((o) => o.id === fastestOutlet.id);
-                  if (idx >= 0) setActiveIdx(idx);
-                }}
-              >
-                <span className="live-dot" style={{ marginRight: 0 }} />
-                <span>
-                  Beat the queue: <strong>{fastestOutlet.name}</strong> is ~{fastestOutlet.predictedWaitMin} min ({fastestOutlet.crowdLevel})
-                </span>
-              </button>
-            )
-          }
-        />
-
-        {toastMsg && (
-          <div
-            role="status"
-            style={{
-              position: 'fixed',
-              bottom: '72px',
-              right: '18px',
-              zIndex: 40,
-              background: 'var(--forest)',
-              color: 'var(--cream)',
-              padding: '10px 16px',
-              borderRadius: '999px',
-              fontSize: '13px',
-              fontWeight: 600,
-              boxShadow: '0 8px 24px rgba(18,55,42,0.22)',
-            }}
-          >
-            {toastMsg}
-          </div>
-        )}
-      </div>
+      {toastMsg && (
+        <div
+          role="status"
+          style={{
+            position: 'fixed',
+            bottom: '72px',
+            right: '18px',
+            zIndex: 56,
+            background: 'var(--forest)',
+            color: 'var(--cream)',
+            padding: '10px 16px',
+            borderRadius: 0,
+            fontSize: '13px',
+            fontWeight: 600,
+            boxShadow: '0 8px 24px rgba(18, 55, 42,0.22)',
+          }}
+        >
+          {toastMsg}
+        </div>
+      )}
 
       <CustomiseSheet
         dish={customisingDish?.dish || null}
@@ -324,6 +215,6 @@ export const HomePage: React.FC = () => {
           showToast(`Added ${dish.name} from AI Assistant`);
         }}
       />
-    </main>
+    </>
   );
 };

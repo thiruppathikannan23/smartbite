@@ -423,7 +423,7 @@ export const CartSheet: React.FC<CartSheetProps> = ({ open, onClose }) => {
                             fontWeight: 700,
                             padding: '1px 6px',
                             borderRadius: '999px',
-                            background: selected ? 'var(--orange)' : 'rgba(224,122,47,0.16)',
+                            background: selected ? 'var(--orange)' : 'rgba(224, 122, 47,0.16)',
                             color: selected ? '#fff' : '#9e4709',
                           }}
                         >
